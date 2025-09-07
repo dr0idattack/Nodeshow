@@ -1,0 +1,48 @@
+{
+  "audio": {
+    "sample_rate": 44100,
+    "chunk_size": 1024,
+    "beat_threshold": 0.1,
+    "input_device": "0: MacBook Pro Microphone"
+  },
+  "dmx": {
+    "port": "/dev/tty.usbserial-*",
+    "simulate_mode": true,
+    "universe_size": 512
+  },
+  "vlc": {
+    "fullscreen_display": 2,
+    "video_directory": "videos/",
+    "default_volume": 80
+  },
+  "ui": {
+    "theme": "dark",
+    "update_rate_fps": 20,
+    "show_debug_info": true
+  },
+  "song_sequence": [
+    "Reactive - Green",
+    "Generic - Medium - White",
+    "Reactive - Purple",
+    "Easy - Yellow",
+    "Reactive - Blue",
+    "Reactive - Orange Red",
+    "Medium - Purple Green",
+    "The Walls Came Down",
+    "Train in Vain",
+    "Song 2 Blur",
+    "You Wreck Me",
+    "Good - Better Than Ezra",
+    "What I Like About You",
+    "Dangerous Type",
+    "China Grove",
+    "Just Like Heaven",
+    "Copperhead Road",
+    "Born to Be Wild",
+    "I Wanna Be Sedated",
+    "Just What I Needed",
+    "Gimme Three Steps",
+    "Breaking the Law",
+    "Start Me Up"
+  ]
+}
