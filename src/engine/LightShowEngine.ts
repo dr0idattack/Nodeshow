@@ -43,10 +43,13 @@ export class LightShowEngine {
         const parKeywords = ['par', 'spot', 'beam'];
         this.lightGroups = { wash: [], par: [], accent: [] };
 
-        if (!lightsConfig || !lightsConfig.lights) return;
+        if (!lightsConfig?.lights) return;
 
         for (const lightId in lightsConfig.lights) {
-            const name = (lightsConfig.lights[lightId].name || '').toLowerCase();
+            const light = lightsConfig.lights[lightId];
+            if (!light) continue;
+            
+            const name = (light.name || '').toLowerCase();
             if (washKeywords.some(k => name.includes(k))) {
                 this.lightGroups.wash.push(lightId);
             } else if (parKeywords.some(k => name.includes(k))) {
@@ -73,7 +76,7 @@ export class LightShowEngine {
             this.effectStartTime = currentTime;
         }
 
-        if (this.lightGroups.wash.length === 0 && this.lightGroups.par.length === 0) {
+        if (this.lightGroups?.wash?.length === 0 && this.lightGroups?.par?.length === 0) {
             this.setupLightGroups(lightsConfig);
         }
 

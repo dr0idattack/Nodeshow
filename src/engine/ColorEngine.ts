@@ -140,7 +140,9 @@ export class ColorEngine {
 
     public setFavoriteColor(color: string): void {
         this.favorite_color = color;
-        this.palettes['complementary'].colors = this.getComplementaryPalette();
+        if (this.palettes['complementary']) {
+            this.palettes['complementary'].colors = this.getComplementaryPalette();
+        }
     }
 
     public choosePaletteForMusic(musicInfo: MusicInfo): string {
