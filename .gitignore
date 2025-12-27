@@ -1,0 +1,22 @@
+# Node / Electron
+node_modules/
+dist/
+coverage/
+.cache/
+*.tsbuildinfo
+
+# Logs
+*.log
+*.log.*
+build.log
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local artifacts
+.trash/
+=1.8.0
+config/dmx_engine.json
+lights.json
