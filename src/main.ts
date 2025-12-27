@@ -38,7 +38,7 @@ function createWindow() {
 
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
-        if (!app.isPackaged) {
+        if (!app.isPackaged && process.env.NODE_SHOW_DEVTOOLS === '1') {
             mainWindow.webContents.openDevTools();
         }
 

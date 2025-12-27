@@ -8,9 +8,12 @@
         "dimmer": 1,
         "red": 2,
         "green": 3,
-        "blue": 4
+        "blue": 4,
+        "strobe": 5,
+        "mode": 6
       },
       "max_intensity": 255,
+      "steady_hold_ms": 2000,
       "beat_pulse_enabled": true
     },
     "par2": {
@@ -21,7 +24,9 @@
         "dimmer": 7,
         "red": 8,
         "green": 9,
-        "blue": 10
+        "blue": 10,
+        "strobe": 11,
+        "mode": 12
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
@@ -34,7 +39,10 @@
         "dimmer": 13,
         "red": 14,
         "green": 15,
-        "blue": 16
+        "blue": 16,
+        "strobe": 17,
+        "mode": 18,
+        "mode_speed": 19
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
@@ -47,10 +55,51 @@
         "dimmer": 20,
         "red": 21,
         "green": 22,
-        "blue": 23
+        "blue": 23,
+        "strobe": 24,
+        "mode": 25,
+        "mode_speed": 26
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
+    },
+    "moving1": {
+      "name": "BSBL Moving Head Light 1",
+      "type": "MovingHead",
+      "address": 40,
+      "channels": {
+        "pan": 40,
+        "tilt": 41,
+        "dimmer": 42,
+        "red": 43,
+        "green": 44,
+        "blue": 45,
+        "strobe": 46,
+        "programs": 47,
+        "speed": 48
+      },
+      "max_intensity": 255,
+      "beat_pulse_enabled": true,
+      "note": "BSBL 9-channel mode: Ch1=Pan, Ch2=Tilt, Ch3=Dimmer/Strobe, Ch4=Red, Ch5=Green, Ch6=Blue, Ch7=Strobe, Ch8=Programs, Ch9=Speed"
+    },
+    "moving2": {
+      "name": "BSBL Moving Head Light 2",
+      "type": "MovingHead",
+      "address": 50,
+      "channels": {
+        "pan": 50,
+        "tilt": 51,
+        "dimmer": 52,
+        "red": 53,
+        "green": 54,
+        "blue": 55,
+        "strobe": 56,
+        "programs": 57,
+        "speed": 58
+      },
+      "max_intensity": 255,
+      "beat_pulse_enabled": true,
+      "note": "BSBL 9-channel mode: Ch1=Pan, Ch2=Tilt, Ch3=Dimmer/Strobe, Ch4=Red, Ch5=Green, Ch6=Blue, Ch7=Strobe, Ch8=Programs, Ch9=Speed"
     }
   }
 }

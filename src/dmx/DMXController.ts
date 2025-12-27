@@ -1,7 +1,7 @@
-
 import * as fs from 'fs';
 import * as path from 'path';
 import DMX from 'dmx';
+import { SerialDMXDriver } from './SerialDMXDriver';
 
 // Type definitions
 interface LightChannel {
@@ -9,6 +9,13 @@ interface LightChannel {
     green: number;
     blue: number;
     dimmer?: number;
+    pan?: number;
+    tilt?: number;
+    strobe?: number;
+    mode?: number;
+    mode_speed?: number;
+    programs?: number;
+    speed?: number;
 }
 
 interface Light {
@@ -16,7 +23,11 @@ interface Light {
     address: number;
     channels: LightChannel;
     max_intensity?: number;
+    dimmer_cap?: number;
     type?: string;
+    pan_invert?: boolean;
+    tilt_invert?: boolean;
+    steady_hold_ms?: number;
 }
 
 interface LightsConfig {
@@ -28,44 +39,65 @@ export class DMXController {
     private port: string;
     private dmx: DMX;
     private universe: any;
+    private universeName: string = '';
+    private serialDMX: SerialDMXDriver | null = null;
     private lightsConfig: LightsConfig;
+    private verboseLogging: boolean;
+    private writeDebugEnabled: boolean;
+    private lastWriteTimestamp = 0;
+    private writeSequence = 0;
+    private lastChannelSnapshot: Uint8Array = new Uint8Array(513);
 
-    constructor(simulate: boolean = true, port: string = '/dev/tty.usbserial-*') {
+    constructor(simulate: boolean = false, port: string = '/dev/tty.usbserial-AG0JNKVJ') {
         this.simulate = simulate;
         this.port = port;
         this.dmx = new DMX();
         this.lightsConfig = { lights: {} };
+        this.verboseLogging = Boolean(process.env.NODE_SHOW_DMX_DEBUG === '1' || this.simulate);
+        this.writeDebugEnabled = Boolean(process.env.NODE_SHOW_DMX_WRITE_DEBUG === '1');
+        this.lastChannelSnapshot.fill(0);
 
         this.loadLightsConfig();
+        // Fire and forget async connection
+        this.connectHardware().catch((error) => {
+            console.error('DMX: Hardware connection failed:', error);
+        });
+    }
 
-        if (!this.simulate) {
-            this.connectHardware();
-        } else {
-            this.universe = this.dmx.addUniverse('simulation', 'null');
-            console.log('DMX controller in simulation mode.');
+    private debugLog(...args: any[]): void {
+        if (this.verboseLogging) {
+            console.log(...args);
         }
     }
 
-    private connectHardware(): void {
+    private async connectHardware(): Promise<void> {
         try {
-            // This assumes enttec-usb-dmx-pro driver. 
-            // Other drivers like 'ftdi-232-r' or 'artnet' can be used.
-            this.universe = this.dmx.addUniverse('production', 'enttec-usb-dmx-pro', this.port);
-            console.log(`Connected to DMX hardware on port ${this.port}`);
-        } catch (e) {
-            console.error(`Failed to connect to DMX hardware: ${e}`);
-            this.simulate = true;
-            this.universe = this.dmx.addUniverse('simulation', 'null');
-            console.log('Falling back to simulation mode.');
+            // Use custom SerialDMX driver for FT232RNL+MAX485 hardware
+            this.debugLog(`DMX: Connecting to FT232RNL+MAX485 device via SerialPort`);
+            this.serialDMX = new SerialDMXDriver(this.port);
+            await this.serialDMX.connect();
+            this.debugLog(`DMX: Connected to hardware via SerialDMX driver`);
+        } catch (error) {
+            console.error(`DMX: SerialDMX connection failed:`, error);
+            // Fallback to null driver for testing
+            this.debugLog(`DMX: Falling back to null driver for debugging`);
+            this.universeName = 'production';
+            this.universe = this.dmx.addUniverse(this.universeName, 'null');
         }
     }
 
     public loadLightsConfig(configPath: string = 'config/lights.json'): void {
         try {
+            this.debugLog(`DMX: Attempting to load config from: ${configPath}`);
             const data = fs.readFileSync(configPath, 'utf-8');
             this.lightsConfig = JSON.parse(data);
+            this.debugLog(
+                `DMX: Successfully loaded config with ${Object.keys(this.lightsConfig.lights).length} lights:`,
+                Object.keys(this.lightsConfig.lights),
+            );
+            this.debugLog('DMX: Full lights config:', JSON.stringify(this.lightsConfig, null, 2));
         } catch (e) {
-            console.error(`Failed to load lights config: ${e}`);
+            console.error(`DMX: Failed to load lights config from ${configPath}: ${e}`);
             this.createDefaultLightsConfig(configPath);
         }
     }
@@ -105,9 +137,12 @@ export class DMXController {
 
     public setLightRgb(lightId: string, r: number, g: number, b: number, intensity?: number): void {
         const light = this.lightsConfig.lights[lightId];
-        if (!light) return;
+        if (!light) {
+            console.log(`DMX: Light ${lightId} not found in configuration`);
+            return;
+        }
 
-        const channels: { [key: string]: number } = {};
+        const channels: { [key: number]: number } = {};
         const dimmerValue = intensity ?? Math.max(r, g, b);
 
         channels[light.channels.red] = r;
@@ -117,8 +152,17 @@ export class DMXController {
             channels[light.channels.dimmer] = dimmerValue;
         }
 
-        if (this.universe) {
-            this.universe.update(channels);
+        this.debugLog(
+            `DMX: ${lightId} -> CH${light.channels.dimmer}:${dimmerValue} CH${light.channels.red}:${r} CH${light.channels.green}:${g} CH${light.channels.blue}:${b}`,
+        );
+
+        if (this.universe && this.universeName) {
+            this.debugLog(`DMX: Updating universe with channels:`, channels);
+            // Use dmx.update(universe_name, channels) instead of universe.update(channels)
+            this.dmx.update(this.universeName, channels);
+            this.debugLog(`DMX: Universe update sent via dmx.update() - Universe: ${this.universeName}`);
+        } else {
+            console.error('DMX: No universe available for update!');
         }
     }
 
@@ -126,14 +170,20 @@ export class DMXController {
         if (channel < 1 || channel > 512) return;
         const update: { [key: number]: number } = {};
         update[channel] = value;
-        if (this.universe) {
-            this.universe.update(update);
+        if (this.universe && this.universeName) {
+            // Use dmx.update(universe_name, channels) instead of universe.update(channels)
+            this.dmx.update(this.universeName, update);
         }
     }
 
     public allLightsOff(): void {
-        if (this.universe) {
-            this.universe.updateAll(0);
+        if (this.universe && this.universeName) {
+            // Set all 512 channels to 0 using dmx.update
+            const allOff: { [key: number]: number } = {};
+            for (let i = 1; i <= 512; i++) {
+                allOff[i] = 0;
+            }
+            this.dmx.update(this.universeName, allOff);
         }
     }
 
@@ -142,6 +192,81 @@ export class DMXController {
         // We can stop sending updates, but the universe remains.
         // For a full disconnect, a new DMXController instance should be created.
         this.allLightsOff();
-        console.log('All lights turned off.');
+        if (this.serialDMX) {
+            this.serialDMX.disconnect().catch((error) => {
+                console.error('DMX: SerialDMX disconnect failed:', error);
+            });
+        }
+        this.debugLog('All lights turned off.');
+    }
+
+    public getLightsConfig(): LightsConfig {
+        return this.lightsConfig;
+    }
+
+    public updateAllChannels(channels: { [key: number]: number }): void {
+        if (this.writeDebugEnabled) {
+            this.logWriteCadence(channels);
+        } else {
+            for (const [channelStr, value] of Object.entries(channels)) {
+                const channel = Number(channelStr);
+                if (channel >= 1 && channel <= 512) {
+                    this.lastChannelSnapshot[channel] = Math.max(0, Math.min(255, value));
+                }
+            }
+        }
+
+        // Use SerialDMX driver if available, otherwise fallback to DMX library
+        if (this.serialDMX) {
+            if (this.serialDMX.isDeviceConnected()) {
+                this.serialDMX.setChannels(channels);
+            } else {
+                console.error('DMX: SerialDMX driver exists but is NOT connected!');
+            }
+        } else if (this.universe && this.universeName) {
+            // Fallback to DMX library null driver for debugging
+            this.dmx.update(this.universeName, channels);
+        } else {
+            console.error('DMX: No DMX driver available for channel updates!');
+        }
+    }
+
+    private logWriteCadence(channels: { [key: number]: number }): void {
+        const now = Date.now();
+        const deltaMs = this.lastWriteTimestamp ? now - this.lastWriteTimestamp : 0;
+        this.lastWriteTimestamp = now;
+        this.writeSequence += 1;
+
+        let changed = 0;
+        let maxDelta = 0;
+        let maxChannel = 0;
+        let sumDelta = 0;
+
+        for (const [channelStr, value] of Object.entries(channels)) {
+            const channel = Number(channelStr);
+            if (channel < 1 || channel > 512) {
+                continue;
+            }
+            const clamped = Math.max(0, Math.min(255, value));
+            const prev = this.lastChannelSnapshot[channel];
+            const delta = Math.abs(clamped - prev);
+            if (delta > 0) {
+                changed += 1;
+                sumDelta += delta;
+                if (delta > maxDelta) {
+                    maxDelta = delta;
+                    maxChannel = channel;
+                }
+            }
+            this.lastChannelSnapshot[channel] = clamped;
+        }
+
+        const avgDelta = changed > 0 ? (sumDelta / changed).toFixed(2) : '0.00';
+        const timestamp = new Date(now).toISOString();
+        console.log(
+            `[${timestamp}] DMX WRITE seq=${this.writeSequence} Δt=${deltaMs}ms ` +
+                `channels=${Object.keys(channels).length} changed=${changed} avgΔ=${avgDelta} ` +
+                `maxΔ=${maxDelta}${maxChannel ? `@ch${maxChannel}` : ''}`,
+        );
     }
 }

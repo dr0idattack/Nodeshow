@@ -65,6 +65,36 @@ Grouping is determined by naming conventions and type hints:
 - Moving head: "moving", "mover", "head" (also treated as accent)
 - Accent: default fallback
 
+## Lighting Engine Notes
+
+- PAR fixtures are 6-channel RGB with: 1=dimmer, 2=red, 3=green, 4=blue, 5=strobe, 6=mode.
+- Wash fixtures are 7-channel RGB with: 1=dimmer, 2=red, 3=green, 4=blue, 5=strobe, 6=mode,
+  7=mode-speed/color select.
+- Keep mode/strobe channels at 0 to stay in manual RGB mode.
+- `LightShowService` hard-zeros `strobe`, `mode`, and `mode_speed` channels when present, so DMX
+  configs should include those mappings in `config/lights.json`.
+- `dimmer_cap` (optional per light) and fixture-safe ranges are applied to avoid accidental strobe
+  ranges on dimmer channels.
+
+## Fixture Channel Map (QLC+ Reference)
+
+PAR (CO-Z Par 1 / CO-Z Par 7, 6-channel):
+- CH1: Master Dimmer
+- CH2: Red
+- CH3: Green
+- CH4: Blue
+- CH5: Strobe
+- CH6: Mode / Other settings
+
+Wash (Wall Washer 24x3W, 7-channel):
+- CH1: Master Dimmer
+- CH2: Red
+- CH3: Green
+- CH4: Blue
+- CH5: Strobe / Shutter
+- CH6: Macro / Auto Program
+- CH7: Speed / Time
+
 ## Development Notes
 
 - Use `./start.sh` for a full bootstrap.
