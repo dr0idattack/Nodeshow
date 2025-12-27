@@ -5,6 +5,11 @@ Keep documentation in `README.md`, `AGENTS.md`, and `architecture.md`. Do not ad
 files elsewhere; consolidate updates into these three files so local tooling (Codex, Claude Code,
 Gemini CLI) stays aligned.
 
+## Git Workflow
+Use PRs for changes into `main`. A local pre-push hook is available at `tools/git-hooks/pre-push`
+to block direct pushes to `main` and reinforce the PR workflow. Install it by copying to
+`.git/hooks/pre-push` and making it executable.
+
 ## Project Structure & Module Organization
 Core runtime logic lives in `src/`, organized by domains such as `audio/`, `dmx/`, `engine/`, `services/`, and `video/`. The live lighting runtime is driven by `src/services/LightShowService.ts` (with legacy effect code in `src/engine/LightShowEngine.ts`). Renderer bundles and entry HTML reside in `renderer/`, while visualization UIs ship in `visualization.html` and `visualization_simple.html`. Assets, presets, and shared styles are sourced from `config/`, `styles/`, and `videos/`. Compiled JavaScript emits to `dist/`, and bootstrap scripts (notably `start.sh`) sit at the project root. Mirror feature folders under `tests/` when introducing automated coverage.
 

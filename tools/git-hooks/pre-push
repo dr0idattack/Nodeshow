@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# Block direct pushes to main; require PR workflow.
+protected_branch="main"
+
+while read local_ref local_sha remote_ref remote_sha
+do
+  case "$remote_ref" in
+    refs/heads/$protected_branch)
+      echo "Push to '$protected_branch' is blocked. Open a PR and merge instead." >&2
+      exit 1
+      ;;
+  esac
+done
+
+exit 0
