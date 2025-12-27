@@ -155,7 +155,12 @@ nodeshow/
 
 ## Development
 
-See `CLAUDE.md` for detailed development guidance including architecture patterns, IPC communication details, and component relationships.
+See `architecture.md` for detailed architecture guidance including IPC communication details and component relationships.
+
+## Documentation Sources
+
+Project documentation lives in `README.md`, `AGENTS.md`, and `architecture.md`. Please avoid adding new
+documentation files elsewhere.
 
 ### Extending the Application
 
