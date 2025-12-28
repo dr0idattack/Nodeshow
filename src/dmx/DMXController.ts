@@ -72,17 +72,29 @@ export class DMXController {
 
     private async connectHardware(): Promise<void> {
         try {
-            // Use custom SerialDMX driver for FT232RNL+MAX485 hardware
-            this.debugLog(`DMX: Connecting to FT232RNL+MAX485 device via SerialPort`);
-            this.serialDMX = new SerialDMXDriver(this.port);
-            await this.serialDMX.connect();
-            this.debugLog(`DMX: Connected to hardware via SerialDMX driver`);
-        } catch (error) {
-            console.error(`DMX: SerialDMX connection failed:`, error);
-            // Fallback to null driver for testing
-            this.debugLog(`DMX: Falling back to null driver for debugging`);
+            // Try the dmx library's enttec-open-usb-dmx driver first
+            // This handles DMX break timing properly for FTDI-based adapters
+            this.debugLog(`DMX: Connecting to ${this.port} via enttec-open-usb-dmx driver`);
             this.universeName = 'production';
-            this.universe = this.dmx.addUniverse(this.universeName, 'null');
+            this.universe = this.dmx.addUniverse(this.universeName, 'enttec-open-usb-dmx', this.port);
+            this.debugLog(`DMX: Connected to hardware via enttec-open-usb-dmx driver`);
+            // Don't use custom SerialDMX driver when using dmx library driver
+            this.serialDMX = null;
+        } catch (error) {
+            console.error(`DMX: enttec-open-usb-dmx connection failed:`, error);
+            // Try fallback to custom SerialDMX driver
+            try {
+                this.debugLog(`DMX: Trying custom SerialDMX driver...`);
+                this.serialDMX = new SerialDMXDriver(this.port);
+                await this.serialDMX.connect();
+                this.debugLog(`DMX: Connected to hardware via custom SerialDMX driver`);
+            } catch (serialError) {
+                console.error(`DMX: SerialDMX connection also failed:`, serialError);
+                // Final fallback to null driver for testing
+                this.debugLog(`DMX: Falling back to null driver for debugging`);
+                this.universeName = 'production';
+                this.universe = this.dmx.addUniverse(this.universeName, 'null');
+            }
         }
     }
 
@@ -216,16 +228,17 @@ export class DMXController {
             }
         }
 
-        // Use SerialDMX driver if available, otherwise fallback to DMX library
-        if (this.serialDMX) {
+        // Use dmx library driver if available (preferred), otherwise custom SerialDMX
+        if (this.universe && this.universeName) {
+            // Using dmx library driver (enttec-open-usb-dmx or null)
+            this.dmx.update(this.universeName, channels);
+        } else if (this.serialDMX) {
+            // Fallback to custom SerialDMX driver
             if (this.serialDMX.isDeviceConnected()) {
                 this.serialDMX.setChannels(channels);
             } else {
                 console.error('DMX: SerialDMX driver exists but is NOT connected!');
             }
-        } else if (this.universe && this.universeName) {
-            // Fallback to DMX library null driver for debugging
-            this.dmx.update(this.universeName, channels);
         } else {
             console.error('DMX: No DMX driver available for channel updates!');
         }

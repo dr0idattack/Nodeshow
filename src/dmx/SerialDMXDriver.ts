@@ -18,9 +18,7 @@ export class SerialDMXDriver {
 
     async connect(): Promise<void> {
         try {
-            if (this.verboseLogging) {
-                console.log(`SerialDMX: Connecting to ${this.devicePath}`);
-            }
+            console.log(`SerialDMX: Connecting to ${this.devicePath}...`);
 
             this.port = new SerialPort({
                 path: this.devicePath,
@@ -31,16 +29,23 @@ export class SerialDMXDriver {
             });
 
             return new Promise((resolve, reject) => {
+                // Add timeout to prevent hanging forever
+                const timeout = setTimeout(() => {
+                    console.error(`SerialDMX: Connection timeout after 5 seconds`);
+                    this.isConnected = false;
+                    reject(new Error('Connection timeout'));
+                }, 5000);
+
                 this.port!.on('open', () => {
-                    if (this.verboseLogging) {
-                        console.log(`SerialDMX: Connected to ${this.devicePath}`);
-                    }
+                    clearTimeout(timeout);
+                    console.log(`SerialDMX: Connected successfully to ${this.devicePath}`);
                     this.isConnected = true;
                     this.startTransmission();
                     resolve();
                 });
 
                 this.port!.on('error', (error) => {
+                    clearTimeout(timeout);
                     console.error(`SerialDMX: Connection error:`, error);
                     this.isConnected = false;
                     reject(error);
@@ -80,27 +85,27 @@ export class SerialDMXDriver {
         this.isTransmitting = true;
 
         // DMX512 frame structure:
-        // 1. Break (low for 176μs minimum) - handled by serial timing
-        // 2. Mark After Break (high for 12μs minimum) - handled by serial timing
-        // 3. Start code (0x00)
-        // 4. Data (up to 512 bytes)
+        // 1. Break (low for 88-176μs)
+        // 2. Mark After Break (high for 8-12μs)
+        // 3. Start code (0x00) + channel data
+        //
+        // FIXED: Use simpler direct write without baud rate switching
+        // The FTDI chip handles break timing when we use 250000 baud consistently
+        // Just send the full frame with start code - most USB-DMX adapters handle this
 
         try {
-            // Send break by briefly changing baud rate (common trick)
-            this.port.update({ baudRate: 99900 }, () => {
-                // Send null byte at lower baud for break
-                this.port!.write([0x00], () => {
-                    // Restore normal baud rate
-                    this.port!.update({ baudRate: 250000 }, () => {
-                        // Send start code + universe data FROM SNAPSHOT BUFFER
-                        // This prevents setChannels() from corrupting mid-transmission
-                        this.port!.write(this.transmitBuffer, () => {
-                            // Release lock after transmission completes
-                            this.isTransmitting = false;
-                            this.trySendFrame();
-                        });
-                    });
-                });
+            // Ensure transmit buffer has start code at index 0
+            this.transmitBuffer[0] = 0x00; // DMX start code
+
+            // Send the complete DMX frame directly at 250000 baud
+            // The FTDI/MAX485 hardware handles the break timing
+            this.port.write(this.transmitBuffer, (err) => {
+                if (err) {
+                    console.error('SerialDMX: Write error:', err);
+                }
+                // Release lock after transmission completes
+                this.isTransmitting = false;
+                this.trySendFrame();
             });
         } catch (error) {
             console.error('SerialDMX: Transmission error:', error);

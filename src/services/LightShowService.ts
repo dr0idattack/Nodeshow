@@ -1,7 +1,6 @@
 import { DMXController } from '../dmx/DMXController';
 import { DMXEngine } from '../dmx/DMXEngine';
 import { ColorEngine } from '../engine/ColorEngine';
-import { LightShowEngine } from '../engine/LightShowEngine';
 
 interface MusicData {
     tempo: number;
@@ -98,7 +97,6 @@ export class LightShowService {
     private dmxController: DMXController;
     private dmxEngine: DMXEngine;
     private colorEngine: ColorEngine;
-    private lightShowEngine: LightShowEngine;
     private intervalId: NodeJS.Timeout | null = null;
     private currentAudioData: MusicData | null = null;
     private previousChannelValues: { [key: number]: number } = {};
@@ -211,7 +209,6 @@ export class LightShowService {
         this.dmxController = new DMXController();
         this.dmxEngine = new DMXEngine(this.dmxController);
         this.colorEngine = new ColorEngine();
-        this.lightShowEngine = new LightShowEngine(this.colorEngine);
     }
 
     private getColorFromName(colorName: string): ColorRGB {
@@ -989,6 +986,26 @@ export class LightShowService {
                     `[${new Date().toISOString()}] LightShowService: Initialized ${Object.keys(lightsConfig.lights).length} lights to ON state`
                 );
             }
+
+            // FIXED: Actually send initial DMX values immediately - don't wait for BPM or first loop iteration
+            // Stage all initial values and commit to turn lights on instantly
+            for (const lightId of Object.keys(lightsConfig.lights)) {
+                const light = lightsConfig.lights[lightId];
+                if (light?.channels) {
+                    const initialChannels: { [channel: number]: number } = {};
+                    if (light.channels.dimmer) initialChannels[light.channels.dimmer] = 166;
+                    if (light.channels.red) initialChannels[light.channels.red] = 128;
+                    if (light.channels.green) initialChannels[light.channels.green] = 64;
+                    if (light.channels.blue) initialChannels[light.channels.blue] = 128;
+                    if (light.channels.pan) initialChannels[light.channels.pan] = 127;
+                    if (light.channels.tilt) initialChannels[light.channels.tilt] = 150;
+                    if (light.channels.strobe) initialChannels[light.channels.strobe] = 0;
+                    if (light.channels.mode) initialChannels[light.channels.mode] = 0;
+                    this.dmxEngine.stageChannels(lightId, initialChannels);
+                }
+            }
+            this.dmxEngine.commitFrame(initTime);
+            console.log(`[${new Date().toISOString()}] LightShowService: Sent initial DMX frame - lights should be ON now`);
         }
 
         this.intervalId = setInterval(() => {
@@ -1379,8 +1396,9 @@ export class LightShowService {
                     dimmerVal = Math.round(dimmerVal * this.movingHeadDimmerLevel);
                     dimmerVal = Math.min(127, dimmerVal, dimmerCap); // Cap at 127 to avoid strobe range
                 } else if (isPar) {
-                    // Many PAR fixtures use 0-127 for dimmer, 128-255 for strobe
-                    dimmerVal = Math.min(127, dimmerVal, dimmerCap);
+                    // CO-Z PAR fixtures have separate strobe channel, so dimmer uses full 0-255 range
+                    // Strobe and mode channels are explicitly set to 0 below
+                    dimmerVal = Math.min(dimmerVal, dimmerCap);
                 } else {
                     dimmerVal = Math.min(dimmerVal, dimmerCap);
 
@@ -1506,6 +1524,15 @@ export class LightShowService {
                         );
                     }
                 }
+            }
+
+            // Debug: Log par1 channels (1-6) to diagnose flashing
+            if (this.debugFrameCount % 40 === 0) {
+                console.log(
+                    `[PAR1 DEBUG] ch1(dim)=${allChannels[1] ?? 'undef'} ch2(R)=${allChannels[2] ?? 'undef'} ` +
+                    `ch3(G)=${allChannels[3] ?? 'undef'} ch4(B)=${allChannels[4] ?? 'undef'} ` +
+                    `ch5(strobe)=${allChannels[5] ?? 'undef'} ch6(mode)=${allChannels[6] ?? 'undef'}`
+                );
             }
 
             // Send all channels through the DMX engine for gating and smoothing safeguards
@@ -1641,8 +1668,8 @@ export class LightShowService {
         this.channelClampLog = {};
     }
 
-    public setEffect(effectName: string): void {
-        // this.lightShowEngine.setEffect(effectName);
+    public setEffect(_effectName: string): void {
+        // Effect system removed - lighting is now handled directly by LightShowService
     }
 
     public updateAudioData(audioData: MusicData): void {

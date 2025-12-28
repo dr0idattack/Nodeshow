@@ -25,5 +25,7 @@ Adopt Vitest (preferred) or Jest under `tests/`, matching the structure of `src/
 ## Commit & Pull Request Guidelines
 Follow Conventional Commits (e.g., `feat: audio-engine`, `fix: dmx-bridge`, `chore: build`). Keep each commit buildable and include screenshots or clips for renderer updates. Pull requests should summarize changes, list validation steps (`npm run build`, lint, tests), link related issues, and flag hardware or permissions prerequisites for reviewers.
 
+**Commit Periodically**: When working on a feature branch, commit changes regularly (every few significant changes or before switching context). This preserves work-in-progress, enables easier rollback, and provides checkpoint visibility for collaborators.
+
 ## Security & Configuration Tips
 Do not commit venue-specific presets; provide sanitized samples under `config/`. Ensure native dependencies (libftdi, NAUDIODON) are installed locally before hardware validation. Capture macOS permission dialogs (microphone, accessibility, screen recording) so touring operators can pre-authorize machines.

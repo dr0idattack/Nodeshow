@@ -13,7 +13,6 @@
         "mode": 6
       },
       "max_intensity": 255,
-      "steady_hold_ms": 2000,
       "beat_pulse_enabled": true
     },
     "par2": {
