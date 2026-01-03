@@ -10,7 +10,9 @@ interface LightChannel {
     blue: number;
     dimmer?: number;
     pan?: number;
+    pan_fine?: number;
     tilt?: number;
+    tilt_fine?: number;
     strobe?: number;
     mode?: number;
     mode_speed?: number;

@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build outputs (regenerated from source)
+dist/
+
+# Logs
+logs/
+*.log
+*.log.OLD
+nodeshow*.log
+build.log
+
+# Coverage
+coverage/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Temp/trash
+.trash/
+
+# Misc artifacts
+=1.8.0

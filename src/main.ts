@@ -333,6 +333,11 @@ ipcMain.handle('light-show-set-song-config', async (event, songConfig) => {
     return { success: true };
 });
 
+ipcMain.handle('light-show-set-silence-settings', async (event, threshold: number, durationSeconds: number) => {
+    lightShowService?.setSilenceSettings(threshold, durationSeconds);
+    return { success: true };
+});
+
 ipcMain.handle('moving-head-set-pattern', async (event, pattern) => {
     lightShowService?.setMovingHeadPattern(pattern);
     return { success: true };

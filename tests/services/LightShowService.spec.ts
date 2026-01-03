@@ -8,6 +8,7 @@ vi.mock('../../src/dmx/DMXController', () => ({
             return this.lightsConfig;
         }
         allLightsOff() {}
+        disconnectHardware() {}
     },
 }));
 
@@ -173,7 +174,7 @@ describe('LightShowService helpers', () => {
         (service as any).channelContext = { 1: { lightId: 'wash1', component: 'dimmer', isWash: true } };
 
         const smoothed = (service as any).smoothValue(1, 255, 1, Date.now());
-        expect(smoothed).toBe(15);
+        expect(smoothed).toBe(100); // Fast dimmer for beat response (max step = 100)
     });
 
     it('updates beat pulse strength and alternating phase', () => {
@@ -254,12 +255,13 @@ describe('LightShowService helpers', () => {
     it('limits minimum intensities by light group', () => {
         const service = new LightShowService();
         const profile = (service as any).getReactivityProfile('medium');
+        // Low minimums allow dynamic range - lights can go nearly off
         expect(
             (service as any).computeMinimumIntensity({ isWash: true, isPar: false, isMovingHead: false }, 0.2, profile, 'medium'),
-        ).toBeGreaterThan(0.3);
+        ).toBeLessThan(0.15);
         expect(
             (service as any).computeMinimumIntensity({ isWash: false, isPar: true, isMovingHead: false }, 0.2, profile, 'medium'),
-        ).toBeGreaterThan(0.2);
+        ).toBeLessThan(0.10);
     });
 
     it('tracks palette equality and color transitions', () => {

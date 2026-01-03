@@ -1,4 +1,3 @@
-
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -215,7 +214,7 @@ export class ConfigManager {
 
     public getSetting<T extends keyof SettingsConfig, K extends keyof SettingsConfig[T]>(
         category: T,
-        key: K
+        key: K,
     ): SettingsConfig[T][K] {
         return this.settingsConfig[category][key];
     }
@@ -223,7 +222,7 @@ export class ConfigManager {
     public updateSetting<T extends keyof SettingsConfig, K extends keyof SettingsConfig[T]>(
         category: T,
         key: K,
-        value: SettingsConfig[T][K]
+        value: SettingsConfig[T][K],
     ): void {
         this.settingsConfig[category][key] = value;
         this.saveSettingsConfig();
