@@ -1,4 +1,3 @@
-
 import * as colorsys from 'colorsys';
 
 // Type definitions
@@ -43,6 +42,7 @@ export class ColorEngine {
     private last_returned_color: RgbColor | null = null;
     private last_color_context: any = null;
     private color_change_time: number = Date.now() / 1000;
+    private color_change_cooldown: number = 2.0;
     private same_color_count: number = 0;
 
     private frame_count: number = 0;
@@ -65,10 +65,10 @@ export class ColorEngine {
                 ],
             },
             cool: {
-                description: 'Cool colors (blues, greens, purples)',
+                description: 'Cool colors (blues, purples)',
                 colors: [
                     { r: 20, g: 100, b: 255 },
-                    { r: 50, g: 255, b: 150 },
+                    { r: 100, g: 100, b: 255 },
                     { r: 150, g: 50, b: 255 },
                     { r: 0, g: 200, b: 200 },
                 ],
@@ -154,11 +154,12 @@ export class ColorEngine {
         } else if (energy > 0.7) {
             return 'warm';
         } else {
-            return Math.random() < 0.5 ? 'complementary' : 'rainbow';
+            return 'warm';
         }
     }
 
     public getColorForMusic(musicInfo: MusicInfo, lightId?: string): RgbColor {
+        const startTime = performance.now();
         if (musicInfo.frame_color) {
             return musicInfo.frame_color;
         }
@@ -166,36 +167,81 @@ export class ColorEngine {
         const currentTime = Date.now() / 1000;
         this.frame_count++;
 
+        // Extract song config if available
+        const songColor = musicInfo.song_color; // color_bias from config
+        const songSecondaryColor = musicInfo.song_secondary_color; // secondary_color_bias from config
+        const randomColorPercentage = musicInfo.song_config?.random_color_percentage ?? 0;
+
         const colorContext = {
-            song_color: musicInfo.song_color,
-            song_secondary_color: musicInfo.song_secondary_color,
+            song_color: songColor,
+            song_secondary_color: songSecondaryColor,
             use_secondary: this.use_secondary_color,
             current_palette: this.current_palette,
             favorite_color: this.favorite_color,
+            random_percentage: randomColorPercentage,
         };
 
         const contextChanged = JSON.stringify(this.last_color_context) !== JSON.stringify(colorContext);
-        const timeForChange = currentTime - this.color_change_time > 0.5;
+        const timeForChange = currentTime - this.color_change_time > this.color_change_cooldown;
 
         if (!contextChanged && this.last_returned_color && !timeForChange) {
             this.same_color_count++;
             return this.last_returned_color;
         }
 
-        // ... (rest of the logic from the python file)
-        // This is a placeholder for the complex color selection logic
+        let result_color: RgbColor;
 
-        const palette = this.palettes[this.current_palette];
-        if (!palette) {
-            return { r: 255, g: 255, b: 255 }; // Fallback to white
+        // Check if we should use configured colors or random palette colors
+        if (songColor && songSecondaryColor) {
+            // Song has configured colors
+            const useRandomColor = Math.random() * 100 < randomColorPercentage;
+
+            if (useRandomColor) {
+                // Use random color from current palette
+                const palette = this.palettes[this.current_palette];
+                if (palette && palette.colors.length > 0) {
+                    result_color = palette.colors[Math.floor(Math.random() * palette.colors.length)];
+                } else {
+                    result_color = this.colorNameToRgb(songColor);
+                }
+            } else {
+                // Use configured primary or secondary color based on switch timing
+                if (this.use_secondary_color && songSecondaryColor) {
+                    result_color = this.colorNameToRgb(songSecondaryColor);
+                } else {
+                    result_color = this.colorNameToRgb(songColor);
+                }
+            }
+        } else {
+            // No song config - use palette-based color selection
+            const palette = this.palettes[this.current_palette];
+            if (palette && palette.colors.length > 0) {
+                result_color = palette.colors[Math.floor(Math.random() * palette.colors.length)];
+            } else {
+                result_color = { r: 255, g: 255, b: 255 }; // Fallback to white
+            }
         }
-        const result_color = palette.colors[Math.floor(Math.random() * palette.colors.length)];
 
-        this.last_returned_color = result_color || null;
+        this.last_returned_color = result_color;
         this.last_color_context = colorContext;
         this.color_change_time = currentTime;
         this.same_color_count = 0;
 
-        return result_color || { r: 255, g: 255, b: 255 };
+        const endTime = performance.now();
+        console.log(`ColorEngine: getColorForMusic took ${endTime - startTime}ms`);
+
+        return result_color;
+    }
+
+    public getSecondaryColorForMusic(musicInfo: MusicInfo): RgbColor {
+        // Use configured secondary color if available
+        const songSecondaryColor = musicInfo.song_secondary_color;
+        if (songSecondaryColor) {
+            return this.colorNameToRgb(songSecondaryColor);
+        }
+
+        // Fallback to complementary color of primary
+        const primaryColor = this.getColorForMusic(musicInfo);
+        return this.getComplementaryColor(primaryColor);
     }
 }

@@ -38,7 +38,7 @@ function createWindow() {
 
     mainWindow.once('ready-to-show', () => {
         mainWindow.show();
-        if (!app.isPackaged) {
+        if (!app.isPackaged && process.env.NODE_SHOW_DEVTOOLS === '1') {
             mainWindow.webContents.openDevTools();
         }
 
@@ -330,6 +330,11 @@ ipcMain.handle('light-show-set-effect', async (event, effectName) => {
 
 ipcMain.handle('light-show-set-song-config', async (event, songConfig) => {
     lightShowService?.updateSongConfig(songConfig);
+    return { success: true };
+});
+
+ipcMain.handle('light-show-set-silence-settings', async (event, threshold: number, durationSeconds: number) => {
+    lightShowService?.setSilenceSettings(threshold, durationSeconds);
     return { success: true };
 });
 

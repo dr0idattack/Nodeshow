@@ -7,67 +7,80 @@
       "color_bias": "red",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/JustLikeHeaven.mp4",
       "notes": "",
-      "secondary_color_bias": "white"
+      "secondary_color_bias": "white",
+      "media_mode": "video",
+      "visualization_mode": "none",
+      "order": 6
     },
     "Generic - Medium - White": {
-      "intensity": 255,
+      "intensity": 215,
       "reactivity_mode": "medium",
       "mic_sensitivity": 0.1,
       "color_bias": "white",
+      "secondary_color_bias": "blue",
+      "random_color_percentage": 100,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "secondary_color_bias": "blue",
-      "media_mode": "visualization",
-      "random_color_percentage": 34,
-      "visualization_mode": "psychedelic"
+      "artist": "",
+      "order": 15
     },
     "Breaking the Law": {
       "intensity": 255,
-      "reactivity_mode": "very_reactive",
+      "reactivity_mode": "rave",
       "mic_sensitivity": 0.1,
       "color_bias": "blue",
+      "secondary_color_bias": "red",
+      "random_color_percentage": 19,
+      "media_mode": "video",
+      "visualization_mode": "none",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/BreakingTheLaw.mp4",
       "notes": "",
-      "secondary_color_bias": "red",
-      "media_mode": "video",
-      "random_color_percentage": 19,
-      "visualization_mode": "none"
+      "artist": "",
+      "order": 14
     },
     "Easy - Yellow": {
-      "intensity": 255,
+      "intensity": 210,
       "reactivity_mode": "easy",
       "mic_sensitivity": 0.1,
       "color_bias": "yellow",
+      "secondary_color_bias": "purple",
+      "random_color_percentage": 74,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "secondary_color_bias": "purple",
-      "visualization_mode": "particles",
-      "media_mode": "visualization",
-      "random_color_percentage": 50
+      "artist": "",
+      "order": 11
     },
     "Reactive - Purple": {
       "intensity": 201,
       "reactivity_mode": "very_reactive",
       "mic_sensitivity": 0.1,
       "color_bias": "purple",
+      "secondary_color_bias": "white",
+      "random_color_percentage": 50,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "secondary_color_bias": "white",
-      "media_mode": "visualization",
-      "random_color_percentage": 50,
-      "visualization_mode": "hyperspace"
+      "artist": "",
+      "order": 1
     },
     "Reactive - Green": {
       "intensity": 146,
       "reactivity_mode": "very_reactive",
       "mic_sensitivity": 0.1,
       "color_bias": "green",
+      "secondary_color_bias": "purple",
+      "random_color_percentage": 27,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "secondary_color_bias": "purple",
-      "media_mode": "visualization",
-      "visualization_mode": "waveform",
-      "random_color_percentage": 19
+      "artist": "",
+      "order": 19
     },
     "Born to Be Wild": {
       "intensity": 255,
@@ -75,10 +88,13 @@
       "mic_sensitivity": 0.1,
       "color_bias": "orange",
       "secondary_color_bias": "green",
+      "random_color_percentage": 75,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "random",
-      "media_mode": "visualization"
+      "artist": "",
+      "order": 13
     },
     "What I Like About You": {
       "intensity": 255,
@@ -86,21 +102,26 @@
       "mic_sensitivity": 0.1,
       "color_bias": "white",
       "secondary_color_bias": "red",
+      "random_color_percentage": 93,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "random"
+      "artist": "",
+      "order": 22
     },
     "You Wreck Me": {
       "intensity": 255,
-      "reactivity_mode": "very_reactive",
+      "reactivity_mode": "medium",
       "mic_sensitivity": 0.1,
       "color_bias": "yellow",
       "secondary_color_bias": "red",
+      "random_color_percentage": 48,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "random",
-      "media_mode": "visualization",
-      "random_color_percentage": 14
+      "artist": ""
     },
     "Dangerous Type": {
       "intensity": 255,
@@ -108,22 +129,26 @@
       "mic_sensitivity": 0.1,
       "color_bias": "yellow",
       "secondary_color_bias": "red",
+      "random_color_percentage": 74,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "waveform",
-      "media_mode": "visualization",
-      "random_color_percentage": 50
+      "artist": ""
     },
     "Song 2 Blur": {
       "intensity": 255,
-      "reactivity_mode": "very_reactive",
+      "reactivity_mode": "rave",
       "mic_sensitivity": 0.1,
       "color_bias": "orange",
       "secondary_color_bias": "purple",
+      "random_color_percentage": 50,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "random",
-      "media_mode": "visualization"
+      "artist": "Blur",
+      "order": 21
     },
     "Start Me Up": {
       "intensity": 255,
@@ -135,7 +160,8 @@
       "notes": "",
       "visualization_mode": "none",
       "media_mode": "video",
-      "random_color_percentage": 54
+      "random_color_percentage": 54,
+      "order": 10
     },
     "The Walls Came Down": {
       "intensity": 255,
@@ -144,7 +170,10 @@
       "color_bias": "white",
       "secondary_color_bias": "green",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/TheWallsCameDown.mov",
-      "notes": ""
+      "notes": "",
+      "media_mode": "video",
+      "visualization_mode": "none",
+      "order": 2
     },
     "Copperhead Road": {
       "intensity": 128,
@@ -153,18 +182,25 @@
       "color_bias": "orange",
       "secondary_color_bias": "blue",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/Copperhead.mp4",
-      "notes": ""
+      "notes": "",
+      "media_mode": "video",
+      "visualization_mode": "none",
+      "name": "Copperhead Road",
+      "order": 9
     },
     "I Wanna Be Sedated": {
       "intensity": 128,
-      "reactivity_mode": "very_reactive",
-      "mic_sensitivity": 0.3,
+      "reactivity_mode": "rave",
+      "mic_sensitivity": 0.2,
       "color_bias": "yellow",
       "secondary_color_bias": "blue",
+      "random_color_percentage": 81,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "hyperspace",
-      "media_mode": "visualization"
+      "artist": "",
+      "order": 17
     },
     "Good - Better Than Ezra": {
       "intensity": 255,
@@ -172,10 +208,13 @@
       "mic_sensitivity": 0.1,
       "color_bias": "red",
       "secondary_color_bias": "pink",
+      "random_color_percentage": 96,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
       "notes": "",
-      "visualization_mode": "random",
-      "media_mode": "visualization"
+      "artist": "",
+      "order": 16
     },
     "Train in Vain": {
       "intensity": 255,
@@ -183,9 +222,13 @@
       "mic_sensitivity": 0.1,
       "color_bias": "green",
       "secondary_color_bias": "pink",
-      "video_path": "",
+      "random_color_percentage": 90,
+      "media_mode": "visualization",
       "visualization_mode": "waveform",
-      "notes": ""
+      "video_path": "",
+      "notes": "",
+      "artist": "",
+      "order": 12
     },
     "Gimme Three Steps": {
       "intensity": 128,
@@ -195,18 +238,22 @@
       "secondary_color_bias": "orange",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/gimmethree.mp4",
       "visualization_mode": "none",
-      "notes": ""
+      "notes": "",
+      "media_mode": "video",
+      "order": 8
     },
     "China Grove": {
-      "intensity": 255,
+      "intensity": 181,
       "reactivity_mode": "very_reactive",
       "mic_sensitivity": 0.1,
       "color_bias": "white",
       "secondary_color_bias": "blue",
-      "video_path": "",
+      "random_color_percentage": 84,
+      "media_mode": "visualization",
       "visualization_mode": "random",
+      "video_path": "",
       "notes": "",
-      "media_mode": "visualization"
+      "artist": ""
     },
     "Just What I Needed": {
       "intensity": 128,
@@ -216,7 +263,9 @@
       "secondary_color_bias": "white",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/JustWhatINeeded.mp4",
       "visualization_mode": "none",
-      "notes": ""
+      "notes": "",
+      "media_mode": "video",
+      "order": 7
     },
     "Reactive - Blue": {
       "intensity": 239,
@@ -224,35 +273,54 @@
       "mic_sensitivity": 0.1,
       "color_bias": "blue",
       "secondary_color_bias": "white",
+      "random_color_percentage": 53,
       "media_mode": "visualization",
-      "notes": "",
-      "random_color_percentage": 14,
+      "visualization_mode": "random",
       "video_path": "",
-      "visualization_mode": "spiral"
+      "notes": "",
+      "artist": "",
+      "order": 18
     },
     "Reactive - Orange Red": {
       "intensity": 255,
       "reactivity_mode": "very_reactive",
-      "mic_sensitivity": 0.3377358490566038,
+      "mic_sensitivity": 0.3,
       "color_bias": "red",
       "secondary_color_bias": "green",
-      "media_mode": "visualization",
-      "notes": "",
       "random_color_percentage": 75,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "",
-      "visualization_mode": "wild"
+      "notes": "",
+      "artist": "",
+      "order": 20
     },
     "Medium - Purple Green": {
-      "intensity": 255,
+      "intensity": 224,
       "reactivity_mode": "medium",
       "mic_sensitivity": 0.1,
       "color_bias": "purple",
       "secondary_color_bias": "green",
+      "random_color_percentage": 75,
       "media_mode": "visualization",
-      "notes": "",
+      "visualization_mode": "random",
       "video_path": "",
-      "visualization_mode": "bubbles",
-      "random_color_percentage": 75
+      "notes": "",
+      "artist": "",
+      "order": 0
+    },
+    "OrangePurple": {
+      "intensity": 185,
+      "reactivity_mode": "easy",
+      "mic_sensitivity": 0.2,
+      "color_bias": "orange",
+      "secondary_color_bias": "purple",
+      "random_color_percentage": 50,
+      "media_mode": "visualization",
+      "visualization_mode": "oscilloscope",
+      "video_path": "",
+      "notes": "",
+      "artist": ""
     }
   }
 }

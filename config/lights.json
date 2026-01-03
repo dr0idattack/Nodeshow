@@ -8,7 +8,9 @@
         "dimmer": 1,
         "red": 2,
         "green": 3,
-        "blue": 4
+        "blue": 4,
+        "strobe": 5,
+        "mode": 6
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
@@ -21,7 +23,9 @@
         "dimmer": 7,
         "red": 8,
         "green": 9,
-        "blue": 10
+        "blue": 10,
+        "strobe": 11,
+        "mode": 12
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
@@ -34,7 +38,10 @@
         "dimmer": 13,
         "red": 14,
         "green": 15,
-        "blue": 16
+        "blue": 16,
+        "strobe": 17,
+        "mode": 18,
+        "mode_speed": 19
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
@@ -47,10 +54,53 @@
         "dimmer": 20,
         "red": 21,
         "green": 22,
-        "blue": 23
+        "blue": 23,
+        "strobe": 24,
+        "mode": 25,
+        "mode_speed": 26
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true
+    },
+    "moving1": {
+      "name": "BSBL Moving Head Light 1",
+      "type": "MovingHead",
+      "address": 40,
+      "channels": {
+        "pan": 40,
+        "pan_fine": 41,
+        "tilt": 42,
+        "dimmer": 43,
+        "red": 44,
+        "green": 45,
+        "blue": 46,
+        "strobe": 47,
+        "programs": 48,
+        "speed": 49
+      },
+      "max_intensity": 255,
+      "beat_pulse_enabled": true,
+      "note": "BSBL trying 16-bit pan: Ch1=Pan coarse, Ch2=Pan fine, Ch3=Tilt"
+    },
+    "moving2": {
+      "name": "BSBL Moving Head Light 2",
+      "type": "MovingHead",
+      "address": 50,
+      "channels": {
+        "pan": 50,
+        "pan_fine": 51,
+        "tilt": 52,
+        "dimmer": 53,
+        "red": 54,
+        "green": 55,
+        "blue": 56,
+        "strobe": 57,
+        "programs": 58,
+        "speed": 59
+      },
+      "max_intensity": 255,
+      "beat_pulse_enabled": true,
+      "note": "BSBL trying 16-bit pan: Ch1=Pan coarse, Ch2=Pan fine, Ch3=Tilt"
     }
   }
 }

@@ -1,0 +1,7 @@
+{
+  "minOnMs": 0,
+  "minOffMs": 0,
+  "maxStepPerFrame": 128,
+  "frameIntervalMs": 50,
+  "verbose": false
+}

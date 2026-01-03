@@ -162,6 +162,17 @@ See `architecture.md` for detailed architecture guidance including IPC communica
 Project documentation lives in `README.md`, `AGENTS.md`, and `architecture.md`. Please avoid adding new
 documentation files elsewhere.
 
+## Git Workflow
+
+Use PRs for changes into `main`. A local pre-push hook is available at `tools/git-hooks/pre-push`
+to block direct pushes to `main`. Install it by copying to `.git/hooks/pre-push` and making it
+executable:
+
+```bash
+cp tools/git-hooks/pre-push .git/hooks/pre-push
+chmod +x .git/hooks/pre-push
+```
+
 ### Extending the Application
 
 1. **Audio Analysis**: Modify `src/audio/AudioAnalyzer.ts`

@@ -1,12 +1,668 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html>
-<head>
-    <meta charset="UTF-8">
-    <title>NodeShow</title>
-</head>
-<body>
-    <h1>Hello from NodeShow!</h1>
-    <p>This is the main window.</p>
-</body>
+    <head>
+        <meta charset="UTF-8" />
+        <title>NodeShow - Professional Light Show Control</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="styles/main.css" />
+    </head>
+    <body class="dark-theme">
+        <div id="app">
+            <!-- Header -->
+            <header class="header">
+                <div class="header-left">
+                    <h1 class="logo">NodeShow</h1>
+                    <div class="status-indicators">
+                        <div id="audio-status" class="status-indicator offline">Audio</div>
+                        <div id="dmx-status" class="status-indicator offline">DMX</div>
+                        <div id="beat-indicator" class="beat-indicator"></div>
+                    </div>
+                </div>
+                <div class="header-right">
+                    <div class="tempo-display">
+                        <span id="tempo-value">-- BPM</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- Main Content -->
+            <main class="main-content">
+                <!-- Left Panel: Audio Analysis -->
+                <section class="panel audio-panel">
+                    <h2>Audio Analysis</h2>
+
+                    <!-- Audio Level Meter -->
+                    <div class="audio-meter">
+                        <div class="meter-label">Level</div>
+                        <div class="meter-bar">
+                            <div id="audio-level-bar" class="meter-fill"></div>
+                        </div>
+                        <div id="audio-level-value" class="meter-value">0%</div>
+                    </div>
+
+                    <!-- Frequency Bands -->
+                    <div class="frequency-bands">
+                        <div class="band">
+                            <div class="band-label">Bass</div>
+                            <div class="band-bar">
+                                <div id="bass-bar" class="band-fill bass"></div>
+                            </div>
+                            <div id="bass-value" class="band-value">0%</div>
+                        </div>
+                        <div class="band">
+                            <div class="band-label">Mid</div>
+                            <div class="band-bar">
+                                <div id="mid-bar" class="band-fill mid"></div>
+                            </div>
+                            <div id="mid-value" class="band-value">0%</div>
+                        </div>
+                        <div class="band">
+                            <div class="band-label">Treble</div>
+                            <div class="band-bar">
+                                <div id="treble-bar" class="band-fill treble"></div>
+                            </div>
+                            <div id="treble-value" class="band-value">0%</div>
+                        </div>
+                    </div>
+
+                    <!-- Reactivity Mode -->
+                    <div class="reactivity-control">
+                        <label>Reactivity Mode</label>
+                        <select id="reactivity-mode">
+                            <option value="easy">Easy</option>
+                            <option value="medium" selected>Medium</option>
+                            <option value="very_reactive">Very Reactive</option>
+                            <option value="rave">Rave</option>
+                        </select>
+                    </div>
+                </section>
+
+                <!-- Center Panel: Lighting Controls -->
+                <section class="panel lighting-panel">
+                    <h2>Lighting Control</h2>
+
+                    <!-- Tab Navigation -->
+                    <div class="tab-nav">
+                        <button class="tab-btn active" data-tab="songs">Songs</button>
+                        <button class="tab-btn" data-tab="manual">Manual</button>
+                    </div>
+
+                    <!-- Songs Tab -->
+                    <div class="tab-content active" id="songs-tab">
+                        <div class="song-management">
+                            <div class="song-header">
+                                <label>Song Configuration</label>
+                                <button id="new-song-config" class="config-btn primary">+ New Song</button>
+                            </div>
+                            <div class="song-list-container">
+                                <div id="song-list" class="song-list">
+                                    <div class="song-item manual-control active" data-song="">
+                                        <div class="song-info">
+                                            <div class="song-name">Manual Control</div>
+                                            <div class="song-details">No preset configuration</div>
+                                        </div>
+                                        <div class="song-actions">
+                                            <button class="load-btn">Select</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Manual Tab -->
+                    <div class="tab-content" id="manual-tab">
+                        <!-- Effect Selection -->
+                        <div class="effect-selection">
+                            <label>Active Effect</label>
+                            <select id="effect-selector">
+                                <option value="darkness">Darkness</option>
+                                <option value="static_scene">Static Scene</option>
+                                <option value="par_impact">Par Impact</option>
+                                <option value="wash_pulse">Wash Pulse</option>
+                                <option value="color_chase">Color Chase</option>
+                                <option value="full_on">Full On</option>
+                                <option value="gentle_fade_in">Gentle Fade In</option>
+                                <option value="slow_color_build">Slow Color Build</option>
+                                <option value="gentle_ambient">Gentle Ambient</option>
+                                <option value="soft_pulse">Soft Pulse</option>
+                            </select>
+                        </div>
+
+                        <!-- Light Groups -->
+                        <div class="light-groups">
+                            <h3>Light Groups</h3>
+                            <div class="group-controls">
+                                <button id="wash-group" class="group-btn">Wash Lights</button>
+                                <button id="par-group" class="group-btn">Par Lights</button>
+                                <button id="accent-group" class="group-btn">Accent Lights</button>
+                                <button id="all-lights" class="group-btn active">All Lights</button>
+                            </div>
+                        </div>
+
+                        <!-- Color Controls -->
+                        <div class="color-controls-section">
+                            <h3>Color Control</h3>
+                            <div class="color-mode">
+                                <label>Color Mode</label>
+                                <select id="manual-color-mode">
+                                    <option value="manual">Manual Colors</option>
+                                    <option value="cycle">Random Cycle</option>
+                                </select>
+                            </div>
+                            <div id="manual-colors" class="manual-colors">
+                                <div class="color-picker-group">
+                                    <label>Primary Color</label>
+                                    <select id="manual-primary-color">
+                                        <option value="red">Red</option>
+                                        <option value="orange">Orange</option>
+                                        <option value="yellow">Yellow</option>
+                                        <option value="green">Green</option>
+                                        <option value="blue" selected>Blue</option>
+                                        <option value="purple">Purple</option>
+                                        <option value="pink">Pink</option>
+                                        <option value="white">White</option>
+                                    </select>
+                                </div>
+                                <div class="color-picker-group">
+                                    <label>Secondary Color</label>
+                                    <select id="manual-secondary-color">
+                                        <option value="red">Red</option>
+                                        <option value="orange">Orange</option>
+                                        <option value="yellow">Yellow</option>
+                                        <option value="green">Green</option>
+                                        <option value="blue">Blue</option>
+                                        <option value="purple">Purple</option>
+                                        <option value="pink">Pink</option>
+                                        <option value="white" selected>White</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Moving Head Controls -->
+                        <div class="moving-head-section">
+                            <h3>Moving Head Controls</h3>
+                            <div class="moving-head-controls">
+                                <div class="control-group">
+                                    <label>Movement Pattern</label>
+                                    <select id="moving-head-pattern">
+                                        <option value="sweep" selected>Sweep (Horizontal)</option>
+                                        <option value="circle">Circle</option>
+                                        <option value="bounce">Bounce</option>
+                                        <option value="figure8">Figure 8</option>
+                                        <option value="random">Random Walk</option>
+                                        <option value="strobe_pos">Strobe Position</option>
+                                        <option value="center">Center Spotlight</option>
+                                    </select>
+                                </div>
+                                <div class="control-group">
+                                    <label>Movement Speed: <span id="moving-head-speed-value">1.0x</span></label>
+                                    <input
+                                        type="range"
+                                        id="moving-head-speed"
+                                        min="0.1"
+                                        max="5.0"
+                                        step="0.1"
+                                        value="1.0"
+                                        class="speed-slider"
+                                    />
+                                    <div class="speed-markers">
+                                        <span>Slow</span>
+                                        <span>Normal</span>
+                                        <span>Fast</span>
+                                    </div>
+                                </div>
+                                <div class="control-group">
+                                    <label>Brightness: <span id="moving-head-dimmer-value">20%</span></label>
+                                    <input
+                                        type="range"
+                                        id="moving-head-dimmer"
+                                        min="0.0"
+                                        max="1.0"
+                                        step="0.05"
+                                        value="0.20"
+                                        class="speed-slider"
+                                    />
+                                    <div class="speed-markers">
+                                        <span>Off</span>
+                                        <span>50%</span>
+                                        <span>Full</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Visualization Controls -->
+                        <div class="visualization-section">
+                            <div class="visualization-header">
+                                <h3>Visualization Window</h3>
+                                <div class="visualization-controls">
+                                    <select id="visualization-mode">
+                                        <option value="psychedelic">Psychedelic</option>
+                                        <option value="particles">Particles</option>
+                                        <option value="spiral">Spiral</option>
+                                        <option value="waveform">Waveform</option>
+                                        <option value="hyperspace">Hyperspace</option>
+                                        <option value="bubbles">Bubbles</option>
+                                        <option value="wild">Wild</option>
+                                        <option value="fractal">Fractal</option>
+                                        <option value="laser">Laser Grid</option>
+                                        <option value="plasma">Plasma</option>
+                                        <option value="tunnel">Tunnel</option>
+                                        <option value="kaleidoscope">Kaleidoscope</option>
+                                        <option value="shapes">Geometric</option>
+                                        <option value="fire">Fire</option>
+                                        <option value="aurora">Aurora</option>
+                                        <option value="matrix">Matrix</option>
+                                        <option value="oscilloscope">Oscilloscope</option>
+                                        <option value="bars">Frequency Bars</option>
+                                        <option value="ripples">Ripples</option>
+                                        <option value="chromatic">Chromatic</option>
+                                        <option value="glitch">Glitch</option>
+                                        <option value="vortex">Vortex</option>
+                                        <option value="lava">Lava Lamp</option>
+                                        <option value="random">Random</option>
+                                    </select>
+                                    <button id="toggle-visualization" class="viz-btn">Open</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Right Panel: System Status -->
+                <section class="panel system-panel">
+                    <h2>System Status</h2>
+
+                    <!-- Performance Stats -->
+                    <div class="performance-stats">
+                        <div class="stat">
+                            <div class="stat-label">Audio Latency</div>
+                            <div id="audio-latency" class="stat-value">-- ms</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Processing Load</div>
+                            <div id="processing-load" class="stat-value">--%</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Beat Confidence</div>
+                            <div id="beat-confidence" class="stat-value">--%</div>
+                        </div>
+                    </div>
+
+                    <!-- Audio Diagnostics -->
+                    <div class="audio-diagnostics">
+                        <h3>Audio Diagnostics</h3>
+                        <div class="diagnostic-grid">
+                            <div class="diagnostic-item">
+                                <span class="diagnostic-label">Microphone:</span>
+                                <span id="mic-status" class="diagnostic-value">Unknown</span>
+                            </div>
+                            <div class="diagnostic-item">
+                                <span class="diagnostic-label">Sample Rate:</span>
+                                <span id="sample-rate-status" class="diagnostic-value">--</span>
+                            </div>
+                            <div class="diagnostic-item">
+                                <span class="diagnostic-label">FFT Analysis:</span>
+                                <span id="fft-status" class="diagnostic-value">--</span>
+                            </div>
+                            <div class="diagnostic-item">
+                                <span class="diagnostic-label">IPC Latency:</span>
+                                <span id="ipc-latency" class="diagnostic-value">-- ms</span>
+                            </div>
+                        </div>
+                        <button id="refresh-diagnostics" class="diagnostic-btn">Refresh</button>
+                    </div>
+
+                    <!-- Recent Activity -->
+                    <div class="activity-log">
+                        <h3>Activity Log</h3>
+                        <div id="log-container" class="log-container">
+                            <div class="log-entry">System initialized</div>
+                        </div>
+                    </div>
+
+                    <!-- Configuration -->
+                    <div class="config-section">
+                        <h3>Configuration</h3>
+                        <button id="load-config" class="config-btn">Load Config</button>
+                        <button id="save-config" class="config-btn">Save Config</button>
+                        <button id="settings" class="config-btn">Settings</button>
+                    </div>
+                </section>
+            </main>
+        </div>
+
+        <!-- Settings Modal -->
+        <div id="settings-modal" class="modal hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>Settings</h3>
+                    <button id="close-settings" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="settings-section">
+                        <h4>Audio Settings</h4>
+                        <div class="setting-item">
+                            <label for="audio-device">Input Device</label>
+                            <select id="audio-device">
+                                <option value="default">Default Audio Input</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="sample-rate">Sample Rate</label>
+                            <select id="sample-rate">
+                                <option value="44100" selected>44.1 kHz</option>
+                                <option value="48000">48 kHz</option>
+                                <option value="96000">96 kHz</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="chunk-size">Chunk Size (Lower = Less Latency)</label>
+                            <select id="chunk-size">
+                                <option value="32">32 samples (Ultra Low Latency)</option>
+                                <option value="64">64 samples</option>
+                                <option value="128" selected>128 samples</option>
+                                <option value="256">256 samples</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="ultra-low-latency">
+                                <input type="checkbox" id="ultra-low-latency" />
+                                Ultra Low Latency Mode (&lt;1ms target)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <h4>DMX Settings</h4>
+                        <div class="setting-item">
+                            <label for="dmx-port">DMX Port</label>
+                            <input type="text" id="dmx-port" placeholder="/dev/ttyUSB0 or COM3" value="simulation" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="dmx-universe">Universe</label>
+                            <input type="number" id="dmx-universe" min="1" max="512" value="1" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="dmx-simulation">
+                                <input type="checkbox" id="dmx-simulation" checked />
+                                Simulation Mode (No Hardware)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <h4>Performance Settings</h4>
+                        <div class="setting-item">
+                            <label for="gui-update-rate">GUI Update Rate</label>
+                            <select id="gui-update-rate">
+                                <option value="30">30 FPS</option>
+                                <option value="60" selected>60 FPS</option>
+                                <option value="120">120 FPS</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="beat-sensitivity">Beat Detection Sensitivity</label>
+                            <input type="range" id="beat-sensitivity" min="0.1" max="3.0" step="0.1" value="2.2" />
+                            <span class="range-value">2.2x</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="silence-threshold">Silence Threshold (for calm mode)</label>
+                            <input type="range" id="silence-threshold" min="0.01" max="0.5" step="0.01" value="0.15" />
+                            <span class="range-value">15%</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="silence-duration">Silence Duration (seconds before calm mode)</label>
+                            <input type="range" id="silence-duration" min="1" max="10" step="0.5" value="3" />
+                            <span class="range-value">3s</span>
+                        </div>
+                    </div>
+
+                    <div class="settings-section">
+                        <h4>Lighting Configuration</h4>
+                        <div class="setting-item">
+                            <label for="lights-config-path">Lights Config File</label>
+                            <div class="file-input-group">
+                                <input type="text" id="lights-config-path" placeholder="config/lights.json" readonly />
+                                <button id="browse-config" class="browse-btn">Browse...</button>
+                            </div>
+                        </div>
+                        <div class="setting-item">
+                            <label for="auto-save-config">
+                                <input type="checkbox" id="auto-save-config" checked />
+                                Auto-save configuration changes
+                            </label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="reset-settings" class="secondary-btn">Reset to Defaults</button>
+                    <button id="apply-settings" class="primary-btn">Apply Settings</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Song Editor Modal -->
+        <div id="song-editor-modal" class="modal hidden">
+            <div class="modal-content song-editor">
+                <div class="modal-header">
+                    <h3>Song Configuration Editor</h3>
+                    <button id="close-song-editor" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="song-editor-container">
+                        <!-- Basic Song Info -->
+                        <div class="editor-section">
+                            <h4>Song Information</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="song-name">Song Name</label>
+                                    <input type="text" id="song-name" placeholder="Enter song name" />
+                                </div>
+                                <div class="form-group">
+                                    <label for="song-artist">Artist (Optional)</label>
+                                    <input type="text" id="song-artist" placeholder="Artist name" />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Audio Settings -->
+                        <div class="editor-section">
+                            <h4>Audio & Reactivity</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-reactivity-mode">Reactivity Mode</label>
+                                    <select id="edit-reactivity-mode">
+                                        <option value="easy">Easy</option>
+                                        <option value="medium">Medium</option>
+                                        <option value="very_reactive">Very Reactive</option>
+                                        <option value="rave">Rave</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="edit-intensity">Intensity Level</label>
+                                    <input type="range" id="edit-intensity" min="0" max="255" value="255" />
+                                    <span class="range-value">255</span>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-mic-sensitivity">Mic Sensitivity</label>
+                                    <input
+                                        type="range"
+                                        id="edit-mic-sensitivity"
+                                        min="0.1"
+                                        max="1.0"
+                                        step="0.1"
+                                        value="0.4"
+                                    />
+                                    <span class="range-value">0.4</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Color Configuration -->
+                        <div class="editor-section">
+                            <h4>Color Settings</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-primary-color">Primary Color</label>
+                                    <select id="edit-primary-color">
+                                        <option value="red">Red</option>
+                                        <option value="orange">Orange</option>
+                                        <option value="yellow">Yellow</option>
+                                        <option value="green">Green</option>
+                                        <option value="blue">Blue</option>
+                                        <option value="purple">Purple</option>
+                                        <option value="pink">Pink</option>
+                                        <option value="white">White</option>
+                                    </select>
+                                    <div id="primary-color-preview" class="color-preview-small"></div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="edit-secondary-color">Secondary Color</label>
+                                    <select id="edit-secondary-color">
+                                        <option value="red">Red</option>
+                                        <option value="orange">Orange</option>
+                                        <option value="yellow">Yellow</option>
+                                        <option value="green">Green</option>
+                                        <option value="blue">Blue</option>
+                                        <option value="purple">Purple</option>
+                                        <option value="pink">Pink</option>
+                                        <option value="white">White</option>
+                                    </select>
+                                    <div id="secondary-color-preview" class="color-preview-small"></div>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-random-color-percent">Random Color %</label>
+                                    <input type="range" id="edit-random-color-percent" min="0" max="100" value="50" />
+                                    <span class="range-value">50%</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Media Configuration -->
+                        <div class="editor-section">
+                            <h4>Media & Visualization</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-media-mode">Media Mode</label>
+                                    <select id="edit-media-mode">
+                                        <option value="visualization">Visualization</option>
+                                        <option value="video">Video</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="edit-visualization-mode">Visualization Type</label>
+                                    <select id="edit-visualization-mode">
+                                        <option value="psychedelic">Psychedelic</option>
+                                        <option value="particles">Particles</option>
+                                        <option value="spiral">Spiral</option>
+                                        <option value="waveform">Waveform</option>
+                                        <option value="hyperspace">Hyperspace</option>
+                                        <option value="bubbles">Bubbles</option>
+                                        <option value="wild">Wild</option>
+                                        <option value="fractal">Fractal</option>
+                                        <option value="laser">Laser Grid</option>
+                                        <option value="plasma">Plasma</option>
+                                        <option value="tunnel">Tunnel</option>
+                                        <option value="kaleidoscope">Kaleidoscope</option>
+                                        <option value="shapes">Geometric</option>
+                                        <option value="fire">Fire</option>
+                                        <option value="aurora">Aurora</option>
+                                        <option value="matrix">Matrix</option>
+                                        <option value="oscilloscope">Oscilloscope</option>
+                                        <option value="bars">Frequency Bars</option>
+                                        <option value="ripples">Ripples</option>
+                                        <option value="chromatic">Chromatic</option>
+                                        <option value="glitch">Glitch</option>
+                                        <option value="vortex">Vortex</option>
+                                        <option value="lava">Lava Lamp</option>
+                                        <option value="random">Random</option>
+                                        <option value="none">None</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-video-path">Video File Path (Optional)</label>
+                                    <div class="file-input-group">
+                                        <input type="text" id="edit-video-path" placeholder="Path to video file" />
+                                        <button id="browse-video" class="browse-btn">Browse...</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Notes -->
+                        <div class="editor-section">
+                            <h4>Notes</h4>
+                            <div class="form-group">
+                                <label for="edit-notes">Song Notes (Optional)</label>
+                                <textarea
+                                    id="edit-notes"
+                                    rows="3"
+                                    placeholder="Add any notes about this song configuration..."
+                                ></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Preview Section -->
+                        <div class="editor-section">
+                            <h4>Configuration Preview</h4>
+                            <div class="config-preview">
+                                <div class="preview-item">
+                                    <span class="preview-label">Colors:</span>
+                                    <span id="preview-colors">Primary / Secondary</span>
+                                </div>
+                                <div class="preview-item">
+                                    <span class="preview-label">Mode:</span>
+                                    <span id="preview-mode">Reactivity + Visualization</span>
+                                </div>
+                                <div class="preview-item">
+                                    <span class="preview-label">Random:</span>
+                                    <span id="preview-random">50%</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="test-song-config" class="secondary-btn">Test Configuration</button>
+                    <button id="delete-song-config" class="danger-btn">Delete Song</button>
+                    <button id="save-song-config" class="primary-btn">Save Song</button>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            // Tab switching
+            document.addEventListener('DOMContentLoaded', () => {
+                const tabBtns = document.querySelectorAll('.tab-btn');
+                const tabContents = document.querySelectorAll('.tab-content');
+
+                tabBtns.forEach((btn) => {
+                    btn.addEventListener('click', () => {
+                        const targetTab = btn.getAttribute('data-tab');
+
+                        tabBtns.forEach((b) => b.classList.remove('active'));
+                        tabContents.forEach((c) => c.classList.remove('active'));
+
+                        btn.classList.add('active');
+                        document.getElementById(`${targetTab}-tab`).classList.add('active');
+                    });
+                });
+            });
+        </script>
+        <script src="renderer/WebAudioAnalyzer.js"></script>
+        <script src="renderer/VisualizationController.js"></script>
+        <script src="renderer/main.js"></script>
+        <script>
+            console.log('INDEX: All scripts loaded successfully');
+        </script>
+    </body>
 </html>
