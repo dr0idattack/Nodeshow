@@ -205,29 +205,29 @@ export class LightShowService {
     private readonly paletteTransitionDurationMs = 2200; // Extended to 2.2s for gentler crossfade
     private previousPalette: SongPalette | null = null;
 
-    // Moving head control - NEW: Position-hold with beat-triggered jumps
+    // Moving head control
+    // Note: pattern and speed are legacy settings, kept for API compatibility
     private movingHeadPattern: 'sweep' | 'circle' | 'bounce' | 'figure8' | 'random' | 'strobe_pos' | 'center' = 'sweep';
     private movingHeadSpeed: number = 1.0;
-    private movingHeadTime: number = 0;
-    private movingHeadDimmerLevel: number = 0.5; // INCREASED: 50% brightness (was 20%)
-    private movingHeadLastBeat: number = 0;
-    private movingHeadTimeUpdatedThisFrame: boolean = false;
+    private movingHeadDimmerLevel: number = 0.5;
     private debugFrameCount: number = 0;
-    // NEW: Position-hold state - lights hold position then jump on beat - PER LIGHT
+
+    // Per-light moving head state for independent movement patterns
     private movingHeadStates: {
         [lightId: string]: {
             targetPan: number;
             targetTilt: number;
-            currentPan: number;
-            currentTilt: number;
             lastMoveTime: number;
             phase: number;
-            beatOffset: number; // Offset in beats for variety
         };
     } = {};
-    private readonly movingHeadHoldDurationMs: number = 4000; // Hold 4 seconds - only move on HEAVY beats
-    private movingHeadSyncMode: boolean = false; // When true, heads move in sync
-    private lastSyncToggle: number = 0;
+
+    // Sync mode configuration
+    private static readonly SYNC_TOGGLE_MIN_MS = 15000;
+    private static readonly SYNC_TOGGLE_VARIANCE_MS = 10000;
+    private static readonly MIN_MOVE_INTERVAL_MS = 1000;
+    private movingHeadSyncMode: boolean = false;
+    private nextSyncToggleTime: number = 0;
 
     // Pulse and envelope shaping
     private frequencyEnvelope = { bass: 0, mid: 0, treble: 0, overall: 0 };
@@ -255,9 +255,6 @@ export class LightShowService {
     private lastPatternBeatTime = 0;
     private patternColorIndex = 0; // For alternating primary/secondary
     private currentPatternColor: ColorRGB = { r: 1, g: 0, b: 0 };
-    private mhMovementBeatCounter = 0; // Separate counter for moving head movement timing
-    private mhLastTargetChangeTime = 0;
-
     // Mode-specific configuration following the spec
     // Timing is in BEATS - at 120 BPM, 4 beats = 2 seconds, 8 beats = 4 seconds
     private readonly modeConfig: Record<ReactivityMode, {
@@ -326,19 +323,19 @@ export class LightShowService {
         },
     };
 
-    // Movement zones for moving heads - tilt 0-127 safe range, 127=UP
-    private readonly mhZones = [
-        { pan: 0, tilt: 127, name: 'far-left-up' },
-        { pan: 64, tilt: 120, name: 'center-up' },
-        { pan: 128, tilt: 127, name: 'center-ceiling' },
-        { pan: 192, tilt: 110, name: 'right-up' },
-        { pan: 255, tilt: 127, name: 'far-right-up' },
-        { pan: 128, tilt: 80, name: 'center-mid' },
-        { pan: 32, tilt: 100, name: 'left-mid' },
-        { pan: 224, tilt: 100, name: 'right-mid' },
-    ];
-    private mhCurrentZoneIndex = 0;
-    private mhMirrorMode = true; // When true, mhLeft and mhRight mirror each other
+    // Moving head position sequences
+    private static readonly SYNC_MODE_POSITIONS = {
+        pan: [0, 64, 127, 64, 0, 96, 32, 96],
+        tilt: [100, 120, 100, 110, 100, 115, 105, 115],
+    };
+    private static readonly HEAD1_POSITIONS = {
+        pan: [0, 32, 64, 96, 127, 96, 64, 32],
+        tilt: [100, 110, 120, 110, 100, 110, 120, 110],
+    };
+    private static readonly HEAD2_POSITIONS = {
+        pan: [127, 100, 64, 32, 0, 32, 64, 100],
+        tilt: [130, 115, 105, 115, 130, 115, 105, 115],
+    };
 
     constructor() {
         this.dmxController = new DMXController();
@@ -758,7 +755,20 @@ export class LightShowService {
 
         // Mix the base color with the varied blend
         const mixAmount = variationStrength * 0.6;
-        return this.mixColors(baseColor, blendColor, mixAmount);
+        const paletteVaried = this.mixColors(baseColor, blendColor, mixAmount);
+
+        // Optional random hue injection to avoid sticking to primary/secondary hues
+        const randomChance = this.clamp01(randomFactor / 100);
+        if (this.seededRandom(seed + 2) < randomChance) {
+            const randomHue = this.seededRandom(seed + 3) * 360;
+            const randomSat = 55 + this.seededRandom(seed + 4) * 40;
+            const randomLight = 40 + this.seededRandom(seed + 5) * 25;
+            const randomColor = this.hslToRgb(randomHue, randomSat, randomLight);
+            const randomMix = this.clamp01(0.35 + randomChance * 0.45);
+            return this.mixColors(paletteVaried, randomColor, randomMix);
+        }
+
+        return paletteVaried;
     }
 
     private hashLightId(lightId: string): number {
@@ -768,88 +778,6 @@ export class LightShowService {
             hash = hash & hash; // Convert to 32bit integer
         }
         return Math.abs(hash);
-    }
-
-    /**
-     * Calculate moving head position with independent movement patterns.
-     * Each moving head has its own position sequence and timing for variety.
-     * moving1: Sweeps left-to-right across the audience with smooth arcs
-     * moving2: Creates circular/diagonal patterns with different timing
-     */
-    private calculateMovingHeadMovement(
-        now: number,
-        tempo: number,
-        bass: number,
-        beatDetected: boolean,
-        deltaSeconds: number,
-        lightId?: string,
-    ): { pan: number; tilt: number } {
-        // Tilt range - keep mostly upward to avoid shining in eyes
-        const tiltMin = 100;
-        const tiltMax = 200;
-
-        // Initialize state for this light if it doesn't exist
-        if (lightId && !this.movingHeadStates[lightId]) {
-            // Each light gets different initial position and beat offset
-            const isFirstHead = lightId === 'moving1';
-            this.movingHeadStates[lightId] = {
-                targetPan: isFirstHead ? 0 : 85,
-                targetTilt: isFirstHead ? 100 : 130,
-                currentPan: isFirstHead ? 0 : 85,
-                currentTilt: isFirstHead ? 100 : 130,
-                lastMoveTime: now - (isFirstHead ? 0 : 2000), // Offset second head by 2s
-                phase: isFirstHead ? 0 : 2, // Start at different phases
-                beatOffset: isFirstHead ? 0 : 1, // Second head moves on alternate beats
-            };
-        }
-
-        const state = lightId ? this.movingHeadStates[lightId] : null;
-        if (!state) {
-            // Fallback if no lightId provided
-            return { pan: 127, tilt: 140 };
-        }
-
-        // Move on significant beats OR time-based fallback
-        const minHoldMs = 3000; // Hold position for 3 seconds
-        const timeSinceLastMove = now - state.lastMoveTime;
-        const beatTriggered = beatDetected && bass > 0.6 && timeSinceLastMove > minHoldMs;
-        const timeTriggered = timeSinceLastMove > 4000; // Auto-cycle every 4 seconds
-
-        if (beatTriggered || timeTriggered) {
-            // Different position sequences for variety
-            const isFirstHead = lightId === 'moving1';
-
-            if (isFirstHead) {
-                // moving1: sweeps left to right across audience
-                const panPositions = [0, 32, 64, 96, 127, 96, 64, 32];
-                const tiltPositions = [100, 110, 120, 110, 100, 110, 120, 110];
-                state.phase = (state.phase + 1) % panPositions.length;
-                state.targetPan = panPositions[state.phase];
-                state.targetTilt = tiltPositions[state.phase];
-            } else {
-                // moving2: creates circular/diagonal patterns
-                const panPositions = [127, 100, 64, 32, 0, 32, 64, 100];
-                const tiltPositions = [130, 115, 105, 115, 130, 145, 135, 145];
-                state.phase = (state.phase + 1) % panPositions.length;
-                state.targetPan = panPositions[state.phase];
-                state.targetTilt = tiltPositions[state.phase];
-            }
-
-            state.lastMoveTime = now;
-
-            if (this.verboseLogging) {
-                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} (${beatTriggered ? 'BEAT' : 'TIME'})`);
-            }
-        }
-
-        let pan = state.targetPan;
-        let tilt = state.targetTilt;
-
-        // Ensure valid range (full DMX range)
-        pan = Math.max(0, Math.min(255, pan));
-        tilt = Math.max(0, Math.min(255, tilt));
-
-        return { pan, tilt };
     }
 
     private seededRandom(seed: number): number {
@@ -1052,16 +980,16 @@ export class LightShowService {
 
         const config = this.modeConfig[mode];
         this.patternBeatAccumulator++;
-        this.mhMovementBeatCounter++;
 
         // Check if we should advance the pattern step
         if (this.patternBeatAccumulator >= config.beatsPerStep) {
             this.patternBeatAccumulator = 0;
             this.patternStep = (this.patternStep + 1) % 4;
 
-            // Log pattern changes
-            const stepNames = ['BOTH ON', 'LEFT off/RIGHT on', 'BOTH ON', 'RIGHT off/LEFT on'];
-            console.log(`[PATTERN] Step ${this.patternStep}: ${stepNames[this.patternStep]}`);
+            if (this.verboseLogging) {
+                const stepNames = ['BOTH ON', 'LEFT off/RIGHT on', 'BOTH ON', 'RIGHT off/LEFT on'];
+                console.log(`[PATTERN] Step ${this.patternStep}: ${stepNames[this.patternStep]}`);
+            }
 
             // Check if we should change color on this step
             if (this.patternStep % config.colorChangeFrequency === 0) {
@@ -1139,18 +1067,19 @@ export class LightShowService {
         beatDetected: boolean,
         now: number,
     ): { pan: number; tilt: number; dimmer: number } {
-        const isFirstHead = lightId === 'moving1' || lightId.toLowerCase().includes('left') || lightId.includes('1');
+        const isFirstHead = lightId === 'moving1' ||
+            lightId.toLowerCase() === 'moving_left' ||
+            (lightId.startsWith('moving') && lightId.endsWith('1'));
 
         // Initialize state for this light if it doesn't exist
         if (!this.movingHeadStates[lightId]) {
+            const positions = isFirstHead ? LightShowService.HEAD1_POSITIONS : LightShowService.HEAD2_POSITIONS;
+            const initialPhase = isFirstHead ? 0 : 4;
             this.movingHeadStates[lightId] = {
-                targetPan: isFirstHead ? 0 : 127,
-                targetTilt: isFirstHead ? 100 : 130,
-                currentPan: isFirstHead ? 0 : 127,
-                currentTilt: isFirstHead ? 100 : 130,
-                lastMoveTime: now - (isFirstHead ? 0 : 1500), // Offset second head by 1.5s
-                phase: isFirstHead ? 0 : 4, // Start at different phases
-                beatOffset: isFirstHead ? 0 : 1,
+                targetPan: positions.pan[initialPhase],
+                targetTilt: positions.tilt[initialPhase],
+                lastMoveTime: now - (isFirstHead ? 0 : 1500),
+                phase: initialPhase,
             };
         }
 
@@ -1158,11 +1087,11 @@ export class LightShowService {
         const timeSinceLastMove = now - state.lastMoveTime;
         const timeTriggerMs = this.getMovingHeadHoldMs(mode);
 
-        // Occasionally toggle sync mode (every 15-25 seconds)
-        const timeSinceLastToggle = now - this.lastSyncToggle;
-        if (timeSinceLastToggle > 15000 + Math.random() * 10000) {
+        // Toggle sync mode on a deterministic schedule
+        if (now >= this.nextSyncToggleTime) {
             this.movingHeadSyncMode = !this.movingHeadSyncMode;
-            this.lastSyncToggle = now;
+            this.nextSyncToggleTime = now + LightShowService.SYNC_TOGGLE_MIN_MS +
+                (now % LightShowService.SYNC_TOGGLE_VARIANCE_MS);
             if (this.verboseLogging) {
                 console.log(`[MH SYNC] ${this.movingHeadSyncMode ? 'SYNC MODE' : 'INDEPENDENT MODE'}`);
             }
@@ -1171,37 +1100,20 @@ export class LightShowService {
         // Move on beat OR time-based fallback
         const shouldMove = beatDetected || timeSinceLastMove > timeTriggerMs;
 
-        if (shouldMove && timeSinceLastMove > 1000) { // Minimum 1s between moves
+        if (shouldMove && timeSinceLastMove > LightShowService.MIN_MOVE_INTERVAL_MS) {
             state.lastMoveTime = now;
 
-            if (this.movingHeadSyncMode) {
-                // SYNC MODE: Both heads use the same position sequence
-                const panPositions = [0, 64, 127, 64, 0, 96, 32, 96];
-                const tiltPositions = [100, 120, 100, 110, 100, 115, 105, 115];
-                state.phase = (state.phase + 1) % panPositions.length;
-                state.targetPan = panPositions[state.phase];
-                state.targetTilt = tiltPositions[state.phase];
-            } else {
-                // INDEPENDENT MODE: Different position sequences for each head
-                if (isFirstHead) {
-                    // moving1: Smooth left-to-right sweep across audience
-                    const panPositions = [0, 32, 64, 96, 127, 96, 64, 32];
-                    const tiltPositions = [100, 110, 120, 110, 100, 110, 120, 110];
-                    state.phase = (state.phase + 1) % panPositions.length;
-                    state.targetPan = panPositions[state.phase];
-                    state.targetTilt = tiltPositions[state.phase];
-                } else {
-                    // moving2: Circular/diagonal patterns starting from opposite side
-                    const panPositions = [127, 100, 64, 32, 0, 32, 64, 100];
-                    const tiltPositions = [130, 115, 105, 115, 130, 115, 105, 115];
-                    state.phase = (state.phase + 1) % panPositions.length;
-                    state.targetPan = panPositions[state.phase];
-                    state.targetTilt = tiltPositions[state.phase];
-                }
-            }
+            const positions = this.movingHeadSyncMode
+                ? LightShowService.SYNC_MODE_POSITIONS
+                : (isFirstHead ? LightShowService.HEAD1_POSITIONS : LightShowService.HEAD2_POSITIONS);
 
-            if (this.verboseLogging || this.debugFrameCount % 20 === 0) {
-                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} (${beatDetected ? 'BEAT' : 'TIME'}) ${this.movingHeadSyncMode ? '[SYNC]' : ''}`);
+            state.phase = (state.phase + 1) % positions.pan.length;
+            state.targetPan = positions.pan[state.phase];
+            state.targetTilt = positions.tilt[state.phase];
+
+            if (this.verboseLogging) {
+                const syncLabel = this.movingHeadSyncMode ? '[SYNC]' : '';
+                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} ${syncLabel}`);
             }
         }
 
@@ -1598,7 +1510,6 @@ export class LightShowService {
             const deltaSeconds = clampedDeltaMs / 1000;
             this.lastFrameTimestamp = now;
             this.debugFrameCount++;
-            this.movingHeadTimeUpdatedThisFrame = false; // Reset for new frame
 
             let musicInfo: MusicData = {
                 tempo: this.previousTempo || 120,

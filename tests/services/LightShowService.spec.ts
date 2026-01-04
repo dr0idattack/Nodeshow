@@ -452,4 +452,153 @@ describe('LightShowService helpers', () => {
         expect((service as any).sequenceEquals(['primary'], ['secondary'])).toBe(false);
         expect((service as any).sequenceEquals(['primary', 'secondary'], ['primary'])).toBe(false);
     });
+
+    it('injects random hues when random color percentage is maxed', () => {
+        const service = new LightShowService();
+        const palette = {
+            primaryName: 'red',
+            secondaryName: 'blue',
+            primary: { r: 1, g: 0, b: 0 },
+            secondary: { r: 0, g: 0, b: 1 },
+        };
+        const baseColor = palette.primary;
+        const lightId = 'wash1';
+        const now = 16000;
+        const randomFactor = 100;
+
+        const result = (service as any).varyColorPerLight(baseColor, palette, lightId, 'center', randomFactor, now);
+
+        const lightSeed = (service as any).hashLightId(lightId);
+        const timeSeed = Math.floor(now / 8000);
+        const seed = lightSeed + timeSeed;
+        const variationStrength = (randomFactor / 100) * 0.4;
+        const hueShift = ((service as any).seededRandom(seed) - 0.5) * variationStrength;
+        const paletteBlend = (service as any).clamp01(0.5 + hueShift);
+        const blendColor = (service as any).mixColors(palette.primary, palette.secondary, paletteBlend);
+        const mixAmount = variationStrength * 0.6;
+        const paletteVaried = (service as any).mixColors(baseColor, blendColor, mixAmount);
+        const randomHue = (service as any).seededRandom(seed + 3) * 360;
+        const randomSat = 55 + (service as any).seededRandom(seed + 4) * 40;
+        const randomLight = 40 + (service as any).seededRandom(seed + 5) * 25;
+        const randomColor = (service as any).hslToRgb(randomHue, randomSat, randomLight);
+        const randomMix = (service as any).clamp01(0.35 + 1 * 0.45);
+        const expected = (service as any).mixColors(paletteVaried, randomColor, randomMix);
+
+        expect(result.r).toBeCloseTo(expected.r, 6);
+        expect(result.g).toBeCloseTo(expected.g, 6);
+        expect(result.b).toBeCloseTo(expected.b, 6);
+        expect(result).not.toEqual(paletteVaried);
+    });
+});
+
+describe('LightShowService moving head state', () => {
+    it('initializes moving head states for each fixture', () => {
+        const service = new LightShowService();
+        const now = Date.now();
+        (service as any).nextSyncToggleTime = now + 100000;
+
+        (service as any).getMovingHeadState('moving1', 'medium', false, now);
+        (service as any).getMovingHeadState('moving2', 'medium', false, now);
+        const states = (service as any).movingHeadStates;
+
+        expect(states['moving1']).toBeDefined();
+        expect(states['moving2']).toBeDefined();
+        expect(states['moving1'].phase).toBe(0);
+        expect(states['moving2'].phase).toBe(4);
+    });
+
+    it('uses different position sequences for each head in independent mode', () => {
+        const service = new LightShowService();
+
+        const now = Date.now();
+        (service as any).movingHeadSyncMode = false;
+        (service as any).nextSyncToggleTime = now + 100000;
+
+        const state1 = (service as any).getMovingHeadState('moving1', 'medium', false, now);
+        const state2 = (service as any).getMovingHeadState('moving2', 'medium', false, now);
+
+        expect(state1.tilt).not.toBe(state2.tilt);
+    });
+
+    it('uses same position sequence for all heads in sync mode', () => {
+        const service = new LightShowService();
+        const now = Date.now();
+        (service as any).movingHeadSyncMode = true;
+        (service as any).nextSyncToggleTime = now + 100000;
+
+        (service as any).getMovingHeadState('moving1', 'medium', false, now);
+        (service as any).getMovingHeadState('moving2', 'medium', false, now);
+        const states = (service as any).movingHeadStates;
+        states['moving1'].phase = 0;
+        states['moving2'].phase = 0;
+        states['moving1'].lastMoveTime = now - 2000;
+        states['moving2'].lastMoveTime = now - 2000;
+        const later = now + 2000;
+        const state1 = (service as any).getMovingHeadState('moving1', 'medium', true, later);
+        const state2 = (service as any).getMovingHeadState('moving2', 'medium', true, later);
+
+        // In sync mode, both should have the same position
+        expect(state1.pan).toBe(state2.pan);
+        expect(state1.tilt).toBe(state2.tilt);
+    });
+
+    it('advances position index when enough time has passed', () => {
+        const service = new LightShowService();
+        const now = Date.now();
+        (service as any).movingHeadSyncMode = false;
+        (service as any).nextSyncToggleTime = now + 100000;
+        (service as any).getMovingHeadState('moving1', 'medium', false, now);
+        const states = (service as any).movingHeadStates;
+        states['moving1'].lastMoveTime = now - 2000; // 2 seconds ago
+
+        // Call with enough time elapsed (more than MIN_MOVE_INTERVAL_MS of 1000ms)
+        (service as any).getMovingHeadState('moving1', 'medium', true, now);
+
+        // Position should have advanced
+        expect(states['moving1'].phase).toBe(1);
+    });
+
+    it('toggles sync mode deterministically based on timestamp', () => {
+        const service = new LightShowService();
+
+        // Set up initial state
+        (service as any).movingHeadSyncMode = true;
+        const now = Date.now();
+        (service as any).nextSyncToggleTime = now - 100; // Toggle time has passed
+
+        (service as any).getMovingHeadState('moving1', 'medium', false, now);
+
+        // Should have toggled
+        expect((service as any).movingHeadSyncMode).toBe(false);
+
+        // Next toggle time should be set in the future
+        expect((service as any).nextSyncToggleTime).toBeGreaterThan(now);
+    });
+
+    it('does not toggle sync mode before scheduled time', () => {
+        const service = new LightShowService();
+
+        (service as any).movingHeadSyncMode = true;
+        const now = Date.now();
+        (service as any).nextSyncToggleTime = now + 10000; // Toggle time is 10s in future
+
+        (service as any).getMovingHeadState('moving1', 'medium', false, now);
+
+        // Should NOT have toggled
+        expect((service as any).movingHeadSyncMode).toBe(true);
+    });
+
+    it('does not advance position when interval is too short', () => {
+        const service = new LightShowService();
+        const now = Date.now();
+        (service as any).movingHeadSyncMode = false;
+        (service as any).nextSyncToggleTime = now + 100000;
+        (service as any).getMovingHeadState('moving1', 'rave', false, now);
+        const states = (service as any).movingHeadStates;
+        states['moving1'].phase = 0;
+        states['moving1'].lastMoveTime = now - 500; // 500ms ago
+
+        (service as any).getMovingHeadState('moving1', 'rave', true, now);
+        expect(states['moving1'].phase).toBe(0);
+    });
 });
