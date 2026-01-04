@@ -63,6 +63,7 @@ class WebAudioAnalyzer {
     private beatCooldown: number = 0;
     private beatMinInterval: number = 200; // Minimum 200ms between beats
     private lastBeatTime: number = 0;
+    private beatSensitivity = 1.0;
 
     // Performance tracking
     private processingTime: number = 0;
@@ -276,9 +277,12 @@ class WebAudioAnalyzer {
                 break;
         }
 
+        const sensitivityScale = Math.max(0.1, this.beatSensitivity || 1.0);
+        const effectiveThreshold = threshold / sensitivityScale;
+
         // Detect beat if instant energy exceeds threshold and cooldown has passed
         const timeSinceLastBeat = currentTime - this.lastBeatTime;
-        if (instantEnergy > avgEnergy * threshold && timeSinceLastBeat > this.beatMinInterval) {
+        if (instantEnergy > avgEnergy * effectiveThreshold && timeSinceLastBeat > this.beatMinInterval) {
             this.beatDetected = true;
             this.lastBeatTime = currentTime;
         } else {
@@ -331,6 +335,13 @@ class WebAudioAnalyzer {
         console.log(`WebAudioAnalyzer: Reactivity mode set to ${mode}`);
     }
 
+    public setBeatSensitivity(value: number): void {
+        if (!Number.isFinite(value)) {
+            return;
+        }
+        this.beatSensitivity = Math.max(0.1, Math.min(5.0, value));
+    }
+
     public async cleanup(): Promise<void> {
         console.log('WebAudioAnalyzer: Cleaning up resources...');
 
@@ -380,6 +391,10 @@ class WebAudioAnalyzer {
             this.analyserNode.getByteTimeDomainData(this.timeData as any);
         }
         return new Uint8Array(this.timeData);
+    }
+
+    public getSampleRate(): number {
+        return this.audioContext ? this.audioContext.sampleRate : this.sampleRate;
     }
 }
 

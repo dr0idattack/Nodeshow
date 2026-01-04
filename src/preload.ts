@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     getSongsConfig: () => ipcRenderer.invoke('get-songs-config'),
     saveSongsConfig: (songsConfig: unknown) => ipcRenderer.invoke('save-songs-config', songsConfig),
+    getSettingsConfig: () => ipcRenderer.invoke('get-settings-config'),
+    saveSettingsConfig: (settingsConfig: unknown) => ipcRenderer.invoke('save-settings-config', settingsConfig),
     getAppPath: () => ipcRenderer.invoke('get-app-path'),
 
     lightShowStart: () => ipcRenderer.invoke('light-show-start'),

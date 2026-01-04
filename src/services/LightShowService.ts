@@ -1,3 +1,4 @@
+import { AudioEvent, AudioEventType } from '../audio/AudioEventDetector';
 import { DMXController } from '../dmx/DMXController';
 import { DMXEngine } from '../dmx/DMXEngine';
 import { ColorEngine } from '../engine/ColorEngine';
@@ -79,6 +80,30 @@ type ReactivityMode = 'easy' | 'medium' | 'very_reactive' | 'rave';
 type LightGroupName = 'wash' | 'par' | 'movingHead' | 'accent';
 type PatternName = 'primary' | 'secondary' | 'random' | 'accent' | 'off';
 
+interface EventEffect {
+    event: AudioEventType;
+    priority: number;
+    until: number;
+    applyTo: LightGroupName | 'all';
+    mode: 'replace' | 'overlay';
+    intensity: number;
+    color: ColorRGB;
+    altColor?: ColorRGB;
+    rateMs?: number;
+}
+
+interface EventResponse {
+    priority: number;
+    durationMs: number;
+    cooldownMs: number;
+    applyTo: LightGroupName | 'all';
+    mode: 'replace' | 'overlay';
+    intensity: number;
+    color: ColorRGB;
+    altColor?: ColorRGB;
+    rateMs?: number;
+}
+
 interface GroupPatternState {
     cycleIndex: number;
     activePattern: PatternName;
@@ -159,6 +184,9 @@ export class LightShowService {
     private currentReactivityMode: ReactivityMode = 'medium';
     private beatEnvelopeValue = 1;
     private beatEnvelopeLastUpdate = 0;
+    private lastAudioEvents: AudioEvent[] = [];
+    private activeEventEffects: EventEffect[] = [];
+    private eventCooldowns: Partial<Record<AudioEventType, number>> = {};
 
     // Beat-alternating pattern state
     private beatAlternateState = 0; // 0 or 1 for alternating beat pattern
@@ -185,14 +213,21 @@ export class LightShowService {
     private movingHeadLastBeat: number = 0;
     private movingHeadTimeUpdatedThisFrame: boolean = false;
     private debugFrameCount: number = 0;
-    // NEW: Position-hold state - lights hold position then jump on beat
-    private movingHeadTargetPan: number = 127; // Start at center
-    private movingHeadTargetTilt: number = 140; // Current target tilt
-    private movingHeadCurrentPan: number = 127; // Start at center
-    private movingHeadCurrentTilt: number = 140; // Smoothed current tilt
-    private movingHeadLastMoveTime: number = 0; // When position last changed
+    // NEW: Position-hold state - lights hold position then jump on beat - PER LIGHT
+    private movingHeadStates: {
+        [lightId: string]: {
+            targetPan: number;
+            targetTilt: number;
+            currentPan: number;
+            currentTilt: number;
+            lastMoveTime: number;
+            phase: number;
+            beatOffset: number; // Offset in beats for variety
+        };
+    } = {};
     private readonly movingHeadHoldDurationMs: number = 4000; // Hold 4 seconds - only move on HEAVY beats
-    private movingHeadLastPhase: number = -1; // Track phase changes for logging
+    private movingHeadSyncMode: boolean = false; // When true, heads move in sync
+    private lastSyncToggle: number = 0;
 
     // Pulse and envelope shaping
     private frequencyEnvelope = { bass: 0, mid: 0, treble: 0, overall: 0 };
@@ -238,67 +273,69 @@ export class LightShowService {
         randomColorChance: number;    // 0-1 chance to use random color
     }> = {
         easy: {
-            // Full 4-step cycle = 32 beats = ~16 seconds at 120 BPM
-            beatsPerStep: 8,
-            washOnDim: 0.70,
-            washOffDimFloor: 0.35,
-            parOnDim: 0.60,
-            parOffDimFloor: 0.10,
-            mhBaseDim: 0.65,
-            mhBeatsPerMove: 8,      // Move every 4 seconds at 120 BPM
-            mhMoveRange: 0.3,
-            colorChangeFrequency: 2, // Color change every 2 steps = 16 beats
+            // Calm - washes always on, pars alternate, more reactive
+            beatsPerStep: 4,        // Faster stepping (was 8)
+            washOnDim: 1.0,         // Washes always full on
+            washOffDimFloor: 1.0,   // Washes never dim
+            parOnDim: 1.0,
+            parOffDimFloor: 0.0,    // PARs can go fully off
+            mhBaseDim: 1.0,
+            mhBeatsPerMove: 14,     // Moving heads move less (was 8)
+            mhMoveRange: 1.0,
+            colorChangeFrequency: 2, // Color changes more often (was 4)
             randomColorChance: 0.05,
         },
         medium: {
-            // Full 4-step cycle = 16 beats = ~8 seconds at 120 BPM
-            beatsPerStep: 4,
-            washOnDim: 0.80,
-            washOffDimFloor: 0.25,
-            parOnDim: 0.75,
-            parOffDimFloor: 0.0,
-            mhBaseDim: 0.75,
-            mhBeatsPerMove: 4,      // Move every 2 seconds at 120 BPM
-            mhMoveRange: 0.5,
-            colorChangeFrequency: 2, // Color change every 2 steps = 8 beats
-            randomColorChance: 0.10,
-        },
-        very_reactive: {
-            // Full 4-step cycle = 8 beats = ~4 seconds at 120 BPM
-            beatsPerStep: 2,
-            washOnDim: 0.90,
-            washOffDimFloor: 0.15,
-            parOnDim: 0.90,
-            parOffDimFloor: 0.0,
-            mhBaseDim: 0.90,
-            mhBeatsPerMove: 2,      // Move every second at 120 BPM
-            mhMoveRange: 0.7,
-            colorChangeFrequency: 2, // Color change every 2 steps = 4 beats
-            randomColorChance: 0.20,
-        },
-        rave: {
-            // Full 4-step cycle = 4 beats = ~2 seconds at 120 BPM (intentionally fast)
-            beatsPerStep: 1,
+            // Medium - washes always on, pars alternate faster
+            beatsPerStep: 2,        // Faster stepping (was 4)
             washOnDim: 1.0,
-            washOffDimFloor: 0.05,
+            washOffDimFloor: 1.0,   // Washes never dim
             parOnDim: 1.0,
             parOffDimFloor: 0.0,
             mhBaseDim: 1.0,
-            mhBeatsPerMove: 1,      // Move every beat - fast and energetic
+            mhBeatsPerMove: 10,     // Moving heads move less (was 4)
             mhMoveRange: 1.0,
-            colorChangeFrequency: 2, // Color change every 2 steps = 2 beats
-            randomColorChance: 0.35,
+            colorChangeFrequency: 1, // Color changes every step (was 2)
+            randomColorChance: 0.10,
+        },
+        very_reactive: {
+            // High - washes always on, pars alternate rapidly
+            beatsPerStep: 1,        // Fastest stepping (was 2)
+            washOnDim: 1.0,
+            washOffDimFloor: 1.0,   // Washes never dim
+            parOnDim: 1.0,
+            parOffDimFloor: 0.0,
+            mhBaseDim: 1.0,
+            mhBeatsPerMove: 4,      // Moving heads move less (was 2)
+            mhMoveRange: 1.0,
+            colorChangeFrequency: 1, // Color changes every step (was 2)
+            randomColorChance: 0.18,
+        },
+        rave: {
+            // Rave - washes always on, pars strobe on/off
+            beatsPerStep: 1,
+            washOnDim: 1.0,
+            washOffDimFloor: 1.0,   // Washes never dim
+            parOnDim: 1.0,
+            parOffDimFloor: 0.0,
+            mhBaseDim: 1.0,
+            mhBeatsPerMove: 4,      // Moving heads move less (was 1)
+            mhMoveRange: 1.0,
+            colorChangeFrequency: 1,
+            randomColorChance: 0.25,
         },
     };
 
-    // Safe movement zones for moving heads (pan 0-127 only to avoid strobe trigger)
+    // Movement zones for moving heads - tilt 0-127 safe range, 127=UP
     private readonly mhZones = [
-        { pan: 32, tilt: 100, name: 'front-low' },
-        { pan: 64, tilt: 110, name: 'center' },
-        { pan: 96, tilt: 120, name: 'back-low' },
-        { pan: 48, tilt: 90, name: 'left-up' },
-        { pan: 80, tilt: 90, name: 'right-up' },
-        { pan: 64, tilt: 80, name: 'ceiling' },
+        { pan: 0, tilt: 127, name: 'far-left-up' },
+        { pan: 64, tilt: 120, name: 'center-up' },
+        { pan: 128, tilt: 127, name: 'center-ceiling' },
+        { pan: 192, tilt: 110, name: 'right-up' },
+        { pan: 255, tilt: 127, name: 'far-right-up' },
+        { pan: 128, tilt: 80, name: 'center-mid' },
+        { pan: 32, tilt: 100, name: 'left-mid' },
+        { pan: 224, tilt: 100, name: 'right-mid' },
     ];
     private mhCurrentZoneIndex = 0;
     private mhMirrorMode = true; // When true, mhLeft and mhRight mirror each other
@@ -734,8 +771,10 @@ export class LightShowService {
     }
 
     /**
-     * Calculate moving head position with mirroring support.
-     * moving1 and moving2 move in OPPOSITE directions for visual interest.
+     * Calculate moving head position with independent movement patterns.
+     * Each moving head has its own position sequence and timing for variety.
+     * moving1: Sweeps left-to-right across the audience with smooth arcs
+     * moving2: Creates circular/diagonal patterns with different timing
      */
     private calculateMovingHeadMovement(
         now: number,
@@ -749,42 +788,64 @@ export class LightShowService {
         const tiltMin = 100;
         const tiltMax = 200;
 
-        // Update shared timing state once per frame
-        if (!this.movingHeadTimeUpdatedThisFrame) {
-            // Move on significant beats OR time-based fallback for testing
-            const minHoldMs = 3000; // Hold position for 3 seconds
-            const timeSinceLastMove = now - this.movingHeadLastMoveTime;
-            const beatTriggered = beatDetected && bass > 0.6 && timeSinceLastMove > minHoldMs;
-            const timeTriggered = timeSinceLastMove > 4000; // Auto-cycle every 4 seconds for testing
+        // Initialize state for this light if it doesn't exist
+        if (lightId && !this.movingHeadStates[lightId]) {
+            // Each light gets different initial position and beat offset
+            const isFirstHead = lightId === 'moving1';
+            this.movingHeadStates[lightId] = {
+                targetPan: isFirstHead ? 0 : 85,
+                targetTilt: isFirstHead ? 100 : 130,
+                currentPan: isFirstHead ? 0 : 85,
+                currentTilt: isFirstHead ? 100 : 130,
+                lastMoveTime: now - (isFirstHead ? 0 : 2000), // Offset second head by 2s
+                phase: isFirstHead ? 0 : 2, // Start at different phases
+                beatOffset: isFirstHead ? 0 : 1, // Second head moves on alternate beats
+            };
+        }
 
-            if (beatTriggered || timeTriggered) {
-                // Cycle through 4 positions to test full pan range
-                this.movingHeadLastPhase = (this.movingHeadLastPhase + 1) % 4;
-                this.movingHeadLastMoveTime = now;
+        const state = lightId ? this.movingHeadStates[lightId] : null;
+        if (!state) {
+            // Fallback if no lightId provided
+            return { pan: 127, tilt: 140 };
+        }
 
-                const positionNames = ['PAN=0', 'PAN=42', 'PAN=85', 'PAN=127'];
-                console.log(`[MH MOVE] >>> Phase ${this.movingHeadLastPhase}: ${positionNames[this.movingHeadLastPhase]} (${beatTriggered ? 'BEAT' : 'TIME'}) <<<`);
+        // Move on significant beats OR time-based fallback
+        const minHoldMs = 3000; // Hold position for 3 seconds
+        const timeSinceLastMove = now - state.lastMoveTime;
+        const beatTriggered = beatDetected && bass > 0.6 && timeSinceLastMove > minHoldMs;
+        const timeTriggered = timeSinceLastMove > 4000; // Auto-cycle every 4 seconds
+
+        if (beatTriggered || timeTriggered) {
+            // Different position sequences for variety
+            const isFirstHead = lightId === 'moving1';
+
+            if (isFirstHead) {
+                // moving1: sweeps left to right across audience
+                const panPositions = [0, 32, 64, 96, 127, 96, 64, 32];
+                const tiltPositions = [100, 110, 120, 110, 100, 110, 120, 110];
+                state.phase = (state.phase + 1) % panPositions.length;
+                state.targetPan = panPositions[state.phase];
+                state.targetTilt = tiltPositions[state.phase];
+            } else {
+                // moving2: creates circular/diagonal patterns
+                const panPositions = [127, 100, 64, 32, 0, 32, 64, 100];
+                const tiltPositions = [130, 115, 105, 115, 130, 145, 135, 145];
+                state.phase = (state.phase + 1) % panPositions.length;
+                state.targetPan = panPositions[state.phase];
+                state.targetTilt = tiltPositions[state.phase];
             }
 
-            // Test: Only use 0-127 range since >128 seems to trigger strobe/modes
-            const panPositions = [0, 42, 85, 127];
-            this.movingHeadTargetPan = panPositions[this.movingHeadLastPhase];
-            // Keep tilt upward (avoid shining in eyes)
-            this.movingHeadTargetTilt = 100 + (this.movingHeadLastPhase * 15); // 100-145 range
+            state.lastMoveTime = now;
 
-            this.movingHeadTimeUpdatedThisFrame = true;
+            if (this.verboseLogging) {
+                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} (${beatTriggered ? 'BEAT' : 'TIME'})`);
+            }
         }
 
-        let pan = this.movingHeadTargetPan;
-        let tilt = this.movingHeadTargetTilt;
+        let pan = state.targetPan;
+        let tilt = state.targetTilt;
 
-        // MIRROR: moving2 gets opposite pan direction
-        const isSecondHead = lightId === 'moving2';
-        if (isSecondHead) {
-            pan = 255 - pan; // Mirror the pan
-        }
-
-        // Ensure valid range
+        // Ensure valid range (full DMX range)
         pan = Math.max(0, Math.min(255, pan));
         tilt = Math.max(0, Math.min(255, tilt));
 
@@ -1078,55 +1139,119 @@ export class LightShowService {
         beatDetected: boolean,
         now: number,
     ): { pan: number; tilt: number; dimmer: number } {
-        const config = this.modeConfig[mode];
-        const isSecondHead = lightId.includes('2') || lightId.toLowerCase().includes('right');
+        const isFirstHead = lightId === 'moving1' || lightId.toLowerCase().includes('left') || lightId.includes('1');
 
-        // Check if we should change target zone
-        const shouldMove = this.mhMovementBeatCounter >= config.mhBeatsPerMove;
-        if (shouldMove && beatDetected) {
-            this.mhMovementBeatCounter = 0;
+        // Initialize state for this light if it doesn't exist
+        if (!this.movingHeadStates[lightId]) {
+            this.movingHeadStates[lightId] = {
+                targetPan: isFirstHead ? 0 : 127,
+                targetTilt: isFirstHead ? 100 : 130,
+                currentPan: isFirstHead ? 0 : 127,
+                currentTilt: isFirstHead ? 100 : 130,
+                lastMoveTime: now - (isFirstHead ? 0 : 1500), // Offset second head by 1.5s
+                phase: isFirstHead ? 0 : 4, // Start at different phases
+                beatOffset: isFirstHead ? 0 : 1,
+            };
+        }
 
-            // Pick next zone
-            const prevZone = this.mhCurrentZoneIndex;
-            this.mhCurrentZoneIndex = (this.mhCurrentZoneIndex + 1) % this.mhZones.length;
+        const state = this.movingHeadStates[lightId];
+        const timeSinceLastMove = now - state.lastMoveTime;
+        const timeTriggerMs = this.getMovingHeadHoldMs(mode);
 
-            // Occasionally break mirror symmetry (every 8 beats in high/rave)
-            if (mode === 'very_reactive' || mode === 'rave') {
-                if (Math.random() < 0.125) {
-                    this.mhMirrorMode = !this.mhMirrorMode;
+        // Occasionally toggle sync mode (every 15-25 seconds)
+        const timeSinceLastToggle = now - this.lastSyncToggle;
+        if (timeSinceLastToggle > 15000 + Math.random() * 10000) {
+            this.movingHeadSyncMode = !this.movingHeadSyncMode;
+            this.lastSyncToggle = now;
+            if (this.verboseLogging) {
+                console.log(`[MH SYNC] ${this.movingHeadSyncMode ? 'SYNC MODE' : 'INDEPENDENT MODE'}`);
+            }
+        }
+
+        // Move on beat OR time-based fallback
+        const shouldMove = beatDetected || timeSinceLastMove > timeTriggerMs;
+
+        if (shouldMove && timeSinceLastMove > 1000) { // Minimum 1s between moves
+            state.lastMoveTime = now;
+
+            if (this.movingHeadSyncMode) {
+                // SYNC MODE: Both heads use the same position sequence
+                const panPositions = [0, 64, 127, 64, 0, 96, 32, 96];
+                const tiltPositions = [100, 120, 100, 110, 100, 115, 105, 115];
+                state.phase = (state.phase + 1) % panPositions.length;
+                state.targetPan = panPositions[state.phase];
+                state.targetTilt = tiltPositions[state.phase];
+            } else {
+                // INDEPENDENT MODE: Different position sequences for each head
+                if (isFirstHead) {
+                    // moving1: Smooth left-to-right sweep across audience
+                    const panPositions = [0, 32, 64, 96, 127, 96, 64, 32];
+                    const tiltPositions = [100, 110, 120, 110, 100, 110, 120, 110];
+                    state.phase = (state.phase + 1) % panPositions.length;
+                    state.targetPan = panPositions[state.phase];
+                    state.targetTilt = tiltPositions[state.phase];
+                } else {
+                    // moving2: Circular/diagonal patterns starting from opposite side
+                    const panPositions = [127, 100, 64, 32, 0, 32, 64, 100];
+                    const tiltPositions = [130, 115, 105, 115, 130, 115, 105, 115];
+                    state.phase = (state.phase + 1) % panPositions.length;
+                    state.targetPan = panPositions[state.phase];
+                    state.targetTilt = tiltPositions[state.phase];
                 }
             }
 
-            const zone = this.mhZones[this.mhCurrentZoneIndex];
-            console.log(`[MH MOVE] Zone: ${zone.name} (pan=${zone.pan}, tilt=${zone.tilt})`);
+            if (this.verboseLogging || this.debugFrameCount % 20 === 0) {
+                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} (${beatDetected ? 'BEAT' : 'TIME'}) ${this.movingHeadSyncMode ? '[SYNC]' : ''}`);
+            }
         }
 
-        const zone = this.mhZones[this.mhCurrentZoneIndex];
-        let pan = zone.pan;
-        let tilt = zone.tilt;
+        let pan = state.targetPan;
+        let tilt = state.targetTilt;
 
-        // Apply movement range scaling
-        const centerPan = 64;
-        const centerTilt = 100;
-        pan = centerPan + (pan - centerPan) * config.mhMoveRange;
-        tilt = centerTilt + (tilt - centerTilt) * config.mhMoveRange;
-
-        // Mirror second head if in mirror mode
-        if (isSecondHead && this.mhMirrorMode) {
-            pan = 127 - pan; // Mirror pan around center
+        // Siren effect overrides normal movement
+        const sirenEffect = this.getActiveEventByType('siren', now);
+        if (sirenEffect) {
+            const sweepRange = 100;
+            const periodMs = sirenEffect.rateMs ? sirenEffect.rateMs * 4 : 800;
+            const phaseOffset = isFirstHead ? 0 : periodMs / 2;
+            const phase = ((now + phaseOffset) % periodMs) / periodMs;
+            const triangle = phase < 0.5 ? phase * 2 : 2 - phase * 2;
+            const normalized = triangle * 2 - 1;
+            pan = 128 + normalized * sweepRange;
+            tilt = 100; // Point up during siren
         }
 
-        // Clamp to safe range (0-127 to avoid strobe trigger)
-        pan = Math.max(0, Math.min(127, Math.round(pan)));
+        // Rave mode: tighten the range for more focused beams
+        if (mode === 'rave') {
+            const centerPan = 128;
+            const centerTilt = 118;
+            pan = Math.round(centerPan + (pan - centerPan) * 0.6);
+            tilt = Math.round(centerTilt + (tilt - centerTilt) * 0.6);
+        }
+
+        // Clamp to safe ranges (0-127 for tilt to avoid strobe trigger)
+        pan = Math.max(0, Math.min(255, Math.round(pan)));
         tilt = Math.max(0, Math.min(127, Math.round(tilt)));
 
-        // Dimmer with optional beat bump in high/rave modes
-        let dimmer = config.mhBaseDim;
-        if ((mode === 'very_reactive' || mode === 'rave') && beatDetected) {
-            dimmer = Math.min(1.0, dimmer + 0.15); // Brief bump on beat
-        }
+        // Full dimmer - always on
+        const dimmer = 1.0;
 
         return { pan, tilt, dimmer };
+    }
+
+    private getMovingHeadHoldMs(mode: ReactivityMode): number {
+        switch (mode) {
+            case 'easy':
+                return 3200;
+            case 'medium':
+                return 2600;
+            case 'very_reactive':
+                return 2000;
+            case 'rave':
+                return 1600;
+            default:
+                return 2200;
+        }
     }
 
     private getReactivityProfile(mode: 'easy' | 'medium' | 'very_reactive' | 'rave'): ReactivityProfile {
@@ -1228,6 +1353,184 @@ export class LightShowService {
         const clamped = this.clamp01(value);
         const inv = 1 - clamped;
         return 1 - inv * inv * inv;
+    }
+
+    private getEventResponses(eventType: AudioEventType): EventResponse[] {
+        switch (eventType) {
+            case 'siren':
+                return [
+                    {
+                        priority: 90,
+                        durationMs: 2000,
+                        cooldownMs: 0,
+                        applyTo: 'par',
+                        mode: 'replace',
+                        intensity: 1,
+                        color: { r: 1, g: 0, b: 0 },
+                        altColor: { r: 0, g: 0, b: 1 },
+                        rateMs: 200,
+                    },
+                ];
+            case 'bass_drop':
+                return [
+                    {
+                        priority: 100,
+                        durationMs: 450,
+                        cooldownMs: 300,
+                        applyTo: 'all',
+                        mode: 'replace',
+                        intensity: 1,
+                        color: { r: 1, g: 1, b: 1 },
+                    },
+                ];
+            case 'impact':
+                return [
+                    {
+                        priority: 95,
+                        durationMs: 180,
+                        cooldownMs: 150,
+                        applyTo: 'all',
+                        mode: 'replace',
+                        intensity: 1,
+                        color: { r: 1, g: 1, b: 1 },
+                    },
+                ];
+            case 'applause':
+                return [
+                    {
+                        priority: 70,
+                        durationMs: 1500,
+                        cooldownMs: 500,
+                        applyTo: 'wash',
+                        mode: 'overlay',
+                        intensity: 0.85,
+                        color: { r: 0, g: 1, b: 1 },
+                        altColor: { r: 1, g: 0, b: 1 },
+                        rateMs: 180,
+                    },
+                ];
+            case 'vocal_start':
+                return [
+                    {
+                        priority: 60,
+                        durationMs: 2000,
+                        cooldownMs: 500,
+                        applyTo: 'movingHead',
+                        mode: 'overlay',
+                        intensity: 0.9,
+                        color: { r: 1, g: 1, b: 1 },
+                    },
+                    {
+                        priority: 58,
+                        durationMs: 2000,
+                        cooldownMs: 500,
+                        applyTo: 'wash',
+                        mode: 'overlay',
+                        intensity: 0.35,
+                        color: { r: 0.2, g: 0.3, b: 0.5 },
+                    },
+                ];
+            case 'vocal_end':
+                return [
+                    {
+                        priority: 55,
+                        durationMs: 2500,
+                        cooldownMs: 500,
+                        applyTo: 'wash',
+                        mode: 'overlay',
+                        intensity: 0.3,
+                        color: { r: 0.1, g: 0.3, b: 0.6 },
+                    },
+                ];
+            case 'build_up':
+                return [
+                    {
+                        priority: 55,
+                        durationMs: 2000,
+                        cooldownMs: 1000,
+                        applyTo: 'all',
+                        mode: 'overlay',
+                        intensity: 0.8,
+                        color: { r: 1, g: 0.6, b: 0 },
+                    },
+                ];
+            case 'silence':
+                return [
+                    {
+                        priority: 65,
+                        durationMs: 4000,
+                        cooldownMs: 1000,
+                        applyTo: 'all',
+                        mode: 'replace',
+                        intensity: 0.2,
+                        color: { r: 0.02, g: 0.08, b: 0.18 },
+                    },
+                ];
+            default:
+                return [];
+        }
+    }
+
+    private pruneExpiredEventEffects(now: number): void {
+        if (this.activeEventEffects.length === 0) {
+            return;
+        }
+        this.activeEventEffects = this.activeEventEffects.filter((effect) => effect.until > now);
+    }
+
+    private getActiveEventEffect(groupName: LightGroupName, now: number): EventEffect | null {
+        if (this.activeEventEffects.length === 0) {
+            return null;
+        }
+        this.pruneExpiredEventEffects(now);
+        const candidates = this.activeEventEffects.filter(
+            (effect) => effect.applyTo === 'all' || effect.applyTo === groupName,
+        );
+        if (candidates.length === 0) {
+            return null;
+        }
+        candidates.sort((a, b) => b.priority - a.priority);
+        return candidates[0];
+    }
+
+    private getActiveEventByType(eventType: AudioEventType, now: number): EventEffect | null {
+        if (this.activeEventEffects.length === 0) {
+            return null;
+        }
+        this.pruneExpiredEventEffects(now);
+        const candidates = this.activeEventEffects.filter((effect) => effect.event === eventType);
+        if (candidates.length === 0) {
+            return null;
+        }
+        candidates.sort((a, b) => b.priority - a.priority);
+        return candidates[0];
+    }
+
+    private applyEventEffect(
+        effect: EventEffect,
+        now: number,
+        baseColor: ColorRGB,
+        baseIntensity: number,
+    ): { color: ColorRGB; intensity: number } {
+        let overrideColor = effect.color;
+        if (effect.altColor && effect.rateMs) {
+            const phase = Math.floor(now / effect.rateMs) % 2;
+            overrideColor = phase === 0 ? effect.color : effect.altColor;
+        }
+
+        if (effect.mode === 'replace') {
+            return {
+                color: overrideColor,
+                intensity: this.clamp01(effect.intensity),
+            };
+        }
+
+        const mixedColor = this.mixColors(baseColor, overrideColor, 0.55);
+        const overlayBlend = 0.35;
+        const blendedIntensity = this.clamp01(
+            baseIntensity * (1 - overlayBlend) + effect.intensity * overlayBlend,
+        );
+        return { color: mixedColor, intensity: blendedIntensity };
     }
 
     public start(): void {
@@ -1333,6 +1636,8 @@ export class LightShowService {
                 console.error('LightShow: No lights configuration available');
                 return;
             }
+
+            this.pruneExpiredEventEffects(now);
 
             const palette = this.resolveSongPalette();
 
@@ -1491,14 +1796,26 @@ export class LightShowService {
                     const initSequence = this.getPatternSequence(normalizedMode, groupName);
                     const defaultPattern: 'primary' | 'secondary' = groupName === 'par' || groupName === 'accent' ? 'secondary' : 'primary';
                     const baseColor = defaultPattern === 'secondary' ? palette.secondary : palette.primary;
-                    patternState = this.createInitialGroupPatternState(baseColor, now, defaultPattern, initSequence);
+                    patternState = this.createInitialGroupPatternState(
+                        baseColor,
+                        now,
+                        defaultPattern,
+                        initSequence,
+                        groupName,
+                        normalizedMode,
+                    );
                     this.groupPatternStates[groupName] = patternState;
                 }
                 const patternIsOn = patternState.isOn;
-                // NEW: Use the 4-step pattern color (updated on beat advances)
-                let colorTarget = this.currentPatternColor;
-                // Blend value based on whether we're showing primary or secondary
-                blendValue = this.patternColorIndex % 2 === 0 ? 0 : 1;
+                const lightSide = this.getLightSide(lightId);
+                const patternColor = patternState.targetColor;
+                let colorTarget: ColorRGB = patternColor;
+                const primaryDistance = this.colorDistance(patternColor, palette.primary);
+                const secondaryDistance = this.colorDistance(patternColor, palette.secondary);
+                const blendDenominator = primaryDistance + secondaryDistance;
+                blendValue = blendDenominator > 0
+                    ? this.clamp01(secondaryDistance / blendDenominator)
+                    : 0.5;
 
                 const effectiveMinimumIntensity = isStartup ? 0 : minimumIntensity;
 
@@ -1518,16 +1835,18 @@ export class LightShowService {
                         const fixtureType = isWash ? 'wash' : 'par';
                         const patternDim = this.getFixtureDimLevel(side, fixtureType, normalizedMode);
 
-                        // Add beat reactivity on top of pattern
-                        const beatBoost = beatPulse * 0.2; // Subtle beat response
-                        const envelopeBoost = (isWash ? envelope.bass : envelope.mid) * 0.15;
-
-                        intensity = this.clamp01(patternDim + beatBoost + envelopeBoost);
-
-                        // Apply mode-specific accent scaling
-                        if (patternState.activePattern === 'accent') {
-                            const accentScale = normalizedMode === 'rave' ? 0.9 : normalizedMode === 'very_reactive' ? 0.82 : 0.7;
-                            intensity = this.clamp01(intensity * accentScale);
+                        if (isPar) {
+                            // PARs: instant on/off based on pattern - skip all smoothing
+                            intensity = patternDim;
+                            // Force smoother to match so there's no ramping
+                            this.lightIntensitySmoother[lightId] = patternDim;
+                            // Debug: log PAR state changes
+                            if (this.debugFrameCount % 30 === 0) {
+                                console.log(`[PAR] ${lightId} side=${side} step=${this.patternStep} dim=${patternDim}`);
+                            }
+                        } else {
+                            // Washes: always on, no boosts needed
+                            intensity = patternDim;
                         }
                     } else if (isMovingHead) {
                         // Moving heads use their own state - mostly on with beat bumps
@@ -1540,57 +1859,14 @@ export class LightShowService {
                     }
                 }
 
-                const configIntensity = this.clamp01((this.currentSongConfig?.intensity ?? 255) / 255);
-                const rawTargetIntensity = this.clamp01(intensity * configIntensity * profile.intensityBoost);
-
-                // Apply baseline while preserving dynamic range above the floor
-                let targetIntensity =
-                    effectiveMinimumIntensity + rawTargetIntensity * (1 - effectiveMinimumIntensity);
-
-                if (isStartup) {
-                    const progress = this.clamp01(
-                        (now - this.startupWarmupStart) / this.startupWarmupDurationMs,
-                    );
-                    const eased = this.easeInOutCubic(progress);
-                    targetIntensity =
-                        effectiveMinimumIntensity +
-                        (targetIntensity - effectiveMinimumIntensity) * eased;
-                }
-                previousLightIntensity = this.lightIntensitySmoother[lightId];
-
-                // Slow intensity ramps so DMX channel deltas stay within guardrail limits, mode-aware
-                const rampSettings = this.getIntensityRampSettings(normalizedMode);
-                const rampUpSpeed = rampSettings.up;
-                const rampDownSpeed = rampSettings.down;
-
-                let smoothedLightIntensity;
-                if (targetIntensity > previousLightIntensity) {
-                    smoothedLightIntensity =
-                        previousLightIntensity + (targetIntensity - previousLightIntensity) * rampUpSpeed;
-                } else {
-                    smoothedLightIntensity =
-                        previousLightIntensity + (targetIntensity - previousLightIntensity) * rampDownSpeed;
-                }
-
-                // No floor - allow lights to go completely off
-                smoothedLightIntensity = Math.max(0, smoothedLightIntensity);
-
-                const side = isMovingHead ? 'center' : this.getLightSide(lightId);
-                const sidePulse = this.computeSidePulse(side, groupName, beatLift, beatPulse);
-                // Direct multiplication - no minimum floor
-                let pulsedIntensity = smoothedLightIntensity * sidePulse;
-
-                // No limiting - allow instant intensity changes for maximum reactivity
-                // (removed maxIntensityDelta clamping)
-                pulsedIntensity = this.clamp01(pulsedIntensity);
-
-                this.lightIntensitySmoother[lightId] = pulsedIntensity;
-                intensity = pulsedIntensity;
+                // No smoothing - instant intensity changes
+                intensity = this.clamp01(intensity);
+                this.lightIntensitySmoother[lightId] = intensity;
 
                 // Apply per-light color variation based on random_color_percentage
                 const randomPercent = this.currentSongConfig?.random_color_percentage ?? 0;
                 if (randomPercent > 0) {
-                    colorTarget = this.varyColorPerLight(colorTarget, palette, lightId, side, randomPercent, now);
+                    colorTarget = this.varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
                 }
 
                 if (patternIsOn && accentColor && accentWeight > 0.05) {
@@ -1653,11 +1929,22 @@ export class LightShowService {
 
                 finalColor = this.resolveSmoothedColor(lightId, colorTarget, now, groupName);
 
+                // Only apply event effects if the pattern says this light should be ON
+                // PARs that should be off stay off regardless of events
+                if (intensity > 0) {
+                    const eventEffect = this.getActiveEventEffect(groupName, now);
+                    if (eventEffect) {
+                        const adjusted = this.applyEventEffect(eventEffect, now, finalColor, intensity);
+                        finalColor = adjusted.color;
+                        intensity = adjusted.intensity;
+                    }
+                }
+
                 // Reduced debug logging - only every 60 frames (~3 seconds)
                 if (this.colorDebug && this.debugFrameCount % 60 === 0) {
                     const timestamp = new Date().toISOString();
                     console.log(
-                        `[${timestamp}] LightDebug: ${lightId} side=${side} group=${groupName} intensity=${intensity.toFixed(
+                        `[${timestamp}] LightDebug: ${lightId} side=${lightSide} group=${groupName} intensity=${intensity.toFixed(
                             3,
                         )} ` +
                             `color=(${finalColor.r.toFixed(3)}, ${finalColor.g.toFixed(3)}, ${finalColor.b.toFixed(3)}) ` +
@@ -1703,11 +1990,11 @@ export class LightShowService {
                 } else {
                     dimmerVal = Math.min(dimmerVal, dimmerCap);
 
-                    // Extra debug for par lights every 2 seconds to diagnose differences
+                    // Extra debug for accent lights every 2 seconds
                     if (this.verboseLogging && this.debugFrameCount % 40 === 0) {
                         console.log(
-                            `PAR ${lightId}: pattern=${patternState.activePattern} isOn=${patternState.isOn} ` +
-                            `sidePulse=${sidePulse.toFixed(2)} D=${dimmerVal} R=${rVal} G=${gVal} B=${bVal}`,
+                            `ACCENT ${lightId}: pattern=${patternState.activePattern} isOn=${patternState.isOn} ` +
+                            `D=${dimmerVal} R=${rVal} G=${gVal} B=${bVal}`,
                         );
                     }
                 }
@@ -1736,10 +2023,22 @@ export class LightShowService {
                     this.channelContext[blueChannel] = { lightId, component: 'blue', isWash };
                 }
 
-                allChannels[dimmerChannel] = this.smoothValue(dimmerChannel, dimmerVal, smoothingFactor, now);
-                allChannels[redChannel] = this.smoothValue(redChannel, rVal, smoothingFactor, now);
-                allChannels[greenChannel] = this.smoothValue(greenChannel, gVal, smoothingFactor, now);
-                allChannels[blueChannel] = this.smoothValue(blueChannel, bVal, smoothingFactor, now);
+                // PARs: no smoothing, instant values. Others: use smoothing
+                if (isPar) {
+                    allChannels[dimmerChannel] = dimmerVal;
+                    allChannels[redChannel] = rVal;
+                    allChannels[greenChannel] = gVal;
+                    allChannels[blueChannel] = bVal;
+                    this.previousChannelValues[dimmerChannel] = dimmerVal;
+                    this.previousChannelValues[redChannel] = rVal;
+                    this.previousChannelValues[greenChannel] = gVal;
+                    this.previousChannelValues[blueChannel] = bVal;
+                } else {
+                    allChannels[dimmerChannel] = this.smoothValue(dimmerChannel, dimmerVal, smoothingFactor, now);
+                    allChannels[redChannel] = this.smoothValue(redChannel, rVal, smoothingFactor, now);
+                    allChannels[greenChannel] = this.smoothValue(greenChannel, gVal, smoothingFactor, now);
+                    allChannels[blueChannel] = this.smoothValue(blueChannel, bVal, smoothingFactor, now);
+                }
 
                 if (light.channels.strobe !== undefined) {
                     allChannels[light.channels.strobe] = 0;
@@ -1772,11 +2071,10 @@ export class LightShowService {
                     this.channelContext[panChannel] = { lightId, component: 'pan', isWash: false };
                     this.channelContext[tiltChannel] = { lightId, component: 'tilt', isWash: false };
 
-                    // Log movement (every 20 frames = ~1 second)
-                    if (this.debugFrameCount % 20 === 0) {
-                        const zoneName = this.mhZones[this.mhCurrentZoneIndex]?.name || 'unknown';
+                    // Log movement occasionally
+                    if (this.debugFrameCount % 20 === 0 && this.verboseLogging) {
                         console.log(
-                            `[MH DMX] ${lightId}: zone=${zoneName} pan=${finalPan}, tilt=${finalTilt}`,
+                            `[MH DMX] ${lightId}: pan=${finalPan}, tilt=${finalTilt}`,
                         );
                     }
 
@@ -2056,6 +2354,56 @@ export class LightShowService {
         return this.visualizationSnapshot;
     }
 
+    public updateAudioEvents(events: AudioEvent[]): void {
+        if (events.length === 0) {
+            return;
+        }
+        this.lastAudioEvents = events;
+        const now = Date.now();
+
+        for (const event of events) {
+            const responses = this.getEventResponses(event.type);
+            if (responses.length === 0) {
+                continue;
+            }
+            const lastTriggered = this.eventCooldowns[event.type] ?? 0;
+            const maxCooldown = responses.reduce((max, response) => Math.max(max, response.cooldownMs), 0);
+            if (maxCooldown > 0 && now - lastTriggered < maxCooldown) {
+                continue;
+            }
+            this.eventCooldowns[event.type] = now;
+
+            for (const response of responses) {
+                const until = now + response.durationMs;
+                const existing = this.activeEventEffects.find(
+                    (effect) => effect.event === event.type && effect.applyTo === response.applyTo,
+                );
+                if (existing) {
+                    existing.until = Math.max(existing.until, until);
+                    existing.priority = response.priority;
+                    existing.applyTo = response.applyTo;
+                    existing.mode = response.mode;
+                    existing.intensity = response.intensity;
+                    existing.color = response.color;
+                    existing.altColor = response.altColor;
+                    existing.rateMs = response.rateMs;
+                } else {
+                    this.activeEventEffects.push({
+                        event: event.type,
+                        until,
+                        priority: response.priority,
+                        applyTo: response.applyTo,
+                        mode: response.mode,
+                        intensity: response.intensity,
+                        color: response.color,
+                        altColor: response.altColor,
+                        rateMs: response.rateMs,
+                    });
+                }
+            }
+        }
+    }
+
     private seedColorSmoothingFromState(
         lightsConfig: any,
         previousLightState: { [key: string]: { color: ColorRGB; intensity: number } },
@@ -2103,21 +2451,43 @@ export class LightShowService {
         const primary = palette.primary;
         const secondary = palette.secondary;
         this.groupPatternStates = {
-            wash: this.createInitialGroupPatternState(primary, now, 'primary', this.getPatternSequence(mode, 'wash')),
-            par: this.createInitialGroupPatternState(secondary, now, 'secondary', this.getPatternSequence(mode, 'par')),
-            movingHead: this.createInitialGroupPatternState(primary, now, 'primary', this.getPatternSequence(mode, 'movingHead')),
-            accent: this.createInitialGroupPatternState(secondary, now, 'secondary', this.getPatternSequence(mode, 'accent')),
+            wash: this.createInitialGroupPatternState(
+                primary,
+                now,
+                'primary',
+                this.getPatternSequence(mode, 'wash'),
+                'wash',
+                mode,
+            ),
+            par: this.createInitialGroupPatternState(
+                secondary,
+                now,
+                'secondary',
+                this.getPatternSequence(mode, 'par'),
+                'par',
+                mode,
+            ),
+            movingHead: this.createInitialGroupPatternState(
+                primary,
+                now,
+                'primary',
+                this.getPatternSequence(mode, 'movingHead'),
+                'movingHead',
+                mode,
+            ),
+            accent: this.createInitialGroupPatternState(
+                secondary,
+                now,
+                'secondary',
+                this.getPatternSequence(mode, 'accent'),
+                'accent',
+                mode,
+            ),
         };
-        const holdLookup: Record<ReactivityMode, number> = {
-            easy: 3000,
-            medium: 2000,
-            very_reactive: 1200,
-            rave: 800,
-        };
-        const nextHold = now + holdLookup[mode];
-        for (const state of Object.values(this.groupPatternStates)) {
+        for (const [groupName, state] of Object.entries(this.groupPatternStates)) {
             if (state) {
-                state.nextEligibleChangeTime = nextHold;
+                const holdMs = this.getPatternHoldMs(mode, groupName as LightGroupName);
+                state.nextEligibleChangeTime = now + holdMs;
             }
         }
         this.globalBeatCounter = 0;
@@ -2128,6 +2498,8 @@ export class LightShowService {
         now: number,
         initialPattern: PatternName,
         sequence: Array<PatternName>,
+        group: LightGroupName,
+        mode: ReactivityMode,
     ): GroupPatternState {
         const initialIndex = Math.max(0, sequence.indexOf(initialPattern));
         const activePattern = sequence[initialIndex] ?? initialPattern;
@@ -2139,7 +2511,7 @@ export class LightShowService {
             targetColor: activePattern === 'off' ? { r: 0, g: 0, b: 0 } : initialColor,
             beatsSinceChange: 0,
             lastChangeTime: now,
-            minOnHoldUntil: initialOn ? now + this.minGroupOnDurationMs : 0,
+            minOnHoldUntil: initialOn ? now + this.getMinGroupOnDurationMs(mode, group) : 0,
             offUntilTime: activePattern === 'off' ? now + 1000 : 0,
             offUntilBeat: activePattern === 'off' ? this.globalBeatCounter + 1 : 0,
             nextEligibleChangeTime: now,
@@ -2160,6 +2532,7 @@ export class LightShowService {
             washSequence,
             'primary',
             'wash',
+            mode,
         );
         this.groupPatternStates.par = this.ensureGroupPatternState(
             this.groupPatternStates.par,
@@ -2168,6 +2541,7 @@ export class LightShowService {
             parSequence,
             'secondary',
             'par',
+            mode,
         );
         this.groupPatternStates.movingHead = this.ensureGroupPatternState(
             this.groupPatternStates.movingHead,
@@ -2176,6 +2550,7 @@ export class LightShowService {
             movingSequence,
             'primary',
             'movingHead',
+            mode,
         );
         this.groupPatternStates.accent = this.ensureGroupPatternState(
             this.groupPatternStates.accent,
@@ -2184,6 +2559,7 @@ export class LightShowService {
             accentSequence,
             'secondary',
             'accent',
+            mode,
         );
     }
 
@@ -2194,15 +2570,16 @@ export class LightShowService {
         sequence: Array<PatternName>,
         defaultPattern: 'primary' | 'secondary',
         group: LightGroupName,
+        mode: ReactivityMode,
     ): GroupPatternState {
         if (!existing || !this.sequenceEquals(existing.sequence, sequence)) {
-            return this.createInitialGroupPatternState(baseColor, now, defaultPattern, sequence);
+            return this.createInitialGroupPatternState(baseColor, now, defaultPattern, sequence, group, mode);
         }
         existing.sequence = sequence;
         existing.cycleIndex = existing.cycleIndex % sequence.length;
         existing.activePattern = sequence[existing.cycleIndex];
         if (!existing.minOnHoldUntil) {
-            existing.minOnHoldUntil = existing.isOn ? now + this.minGroupOnDurationMs : 0;
+            existing.minOnHoldUntil = existing.isOn ? now + this.getMinGroupOnDurationMs(mode, group) : 0;
         }
         if (!existing.nextEligibleChangeTime) {
             existing.nextEligibleChangeTime = now;
@@ -2224,7 +2601,6 @@ export class LightShowService {
     ): void {
         this.ensureGroupPatternStates(now, palette, mode);
         const beatIntervalMs = this.getBeatIntervalMs(tempo);
-        const beatsPerChange = this.getBeatsPerChange(mode);
 
         if (beatRisingEdge) {
             for (const [groupKey, state] of Object.entries(this.groupPatternStates)) {
@@ -2243,6 +2619,7 @@ export class LightShowService {
                 continue;
             }
 
+            const beatsPerChange = this.getBeatsPerChange(mode, groupKey as LightGroupName);
             const holdActive =
                 !state.isOn && (now < state.offUntilTime || this.globalBeatCounter < state.offUntilBeat);
             const onHoldActive = state.isOn && now < state.minOnHoldUntil;
@@ -2285,43 +2662,42 @@ export class LightShowService {
         mode: ReactivityMode,
     ): void {
         state.cycleIndex = (state.cycleIndex + 1) % state.sequence.length;
-        const pattern = state.sequence[state.cycleIndex];
+        const sequencePattern = state.sequence[state.cycleIndex];
+        let pattern = sequencePattern;
+        const randomChance = this.clamp01(randomStrength);
+        if (pattern !== 'off' && randomChance > 0 && Math.random() < randomChance) {
+            pattern = 'random';
+        }
         state.activePattern = pattern;
 
-        const holdLookup: Record<ReactivityMode, number> = {
-            easy: 3000,
-            medium: 2000,
-            very_reactive: 1200,
-            rave: 800,
-        };
-        state.nextEligibleChangeTime = now + holdLookup[mode];
+        state.nextEligibleChangeTime = now + this.getPatternHoldMs(mode, group);
 
         switch (pattern) {
             case 'primary':
                 state.isOn = true;
                 state.targetColor = palette.primary;
-                state.minOnHoldUntil = now + this.minGroupOnDurationMs;
+                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
                 state.offUntilTime = 0;
                 state.offUntilBeat = 0;
                 break;
             case 'secondary':
                 state.isOn = true;
                 state.targetColor = palette.secondary;
-                state.minOnHoldUntil = now + this.minGroupOnDurationMs;
+                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
                 state.offUntilTime = 0;
                 state.offUntilBeat = 0;
                 break;
             case 'accent':
                 state.isOn = true;
                 state.targetColor = this.pickAccentColor(palette);
-                state.minOnHoldUntil = now + this.minGroupOnDurationMs;
+                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
                 state.offUntilTime = 0;
                 state.offUntilBeat = 0;
                 break;
             case 'random':
                 state.isOn = true;
                 state.targetColor = this.generateRandomPatternColor(palette, randomStrength, group);
-                state.minOnHoldUntil = now + this.minGroupOnDurationMs;
+                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
                 state.offUntilTime = 0;
                 state.offUntilBeat = 0;
                 break;
@@ -2374,7 +2750,8 @@ export class LightShowService {
                     case 'par':
                         return ['secondary', 'primary', 'accent', 'secondary', 'primary', 'accent'];
                     case 'movingHead':
-                        return ['primary', 'accent', 'secondary', 'primary'];
+                        // More varied colors for moving heads
+                        return ['primary', 'accent', 'secondary', 'accent', 'primary', 'secondary'];
                     case 'accent':
                     default:
                         return ['accent', 'primary', 'accent', 'secondary'];
@@ -2386,7 +2763,8 @@ export class LightShowService {
                     case 'par':
                         return ['secondary', 'accent', 'primary', 'secondary'];
                     case 'movingHead':
-                        return ['primary', 'accent', 'secondary', 'accent'];
+                        // Very frequent color changes for reactive mode
+                        return ['primary', 'accent', 'secondary', 'accent', 'primary', 'secondary'];
                     case 'accent':
                     default:
                         return ['accent', 'primary', 'accent', 'secondary'];
@@ -2398,7 +2776,8 @@ export class LightShowService {
                     case 'par':
                         return ['secondary', 'primary', 'accent', 'secondary'];
                     case 'movingHead':
-                        return ['primary', 'accent', 'secondary', 'accent'];
+                        // Maximum color variety for rave mode
+                        return ['accent', 'primary', 'secondary', 'accent', 'primary', 'secondary'];
                     case 'accent':
                     default:
                         return ['accent', 'primary', 'accent', 'secondary'];
@@ -2440,33 +2819,82 @@ export class LightShowService {
     }
 
     private getIntensityRampSettings(mode: ReactivityMode): { up: number; down: number } {
-        // Beat-responsive ramps - fast up on beat, fast fade between beats
-        switch (mode) {
-            case 'easy':
-                return { up: 0.5, down: 0.3 };
-            case 'medium':
-                return { up: 0.6, down: 0.4 };
-            case 'very_reactive':
-                return { up: 0.75, down: 0.5 };
-            case 'rave':
-                return { up: 0.9, down: 0.6 };
-            default:
-                return { up: 0.6, down: 0.4 };
-        }
+        // Instant on/off - no ramping
+        return { up: 1.0, down: 1.0 };
     }
 
-    private getBeatsPerChange(mode: ReactivityMode): number {
+    private getMinGroupOnDurationMs(mode: ReactivityMode, group: LightGroupName): number {
+        if (group === 'movingHead') {
+            return 1200;
+        }
+        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
+            return 350;
+        }
+        return this.minGroupOnDurationMs;
+    }
+
+    private getPatternHoldMs(mode: ReactivityMode, group: LightGroupName): number {
+        let baseHold: number;
         switch (mode) {
             case 'easy':
-                return 16; // 8 seconds at 120 BPM
+                baseHold = 3000;
+                break;
             case 'very_reactive':
-                return 6;  // 3 seconds at 120 BPM
+                baseHold = 1200;
+                break;
             case 'rave':
-                return 4;  // 2 seconds at 120 BPM
+                baseHold = 800;
+                break;
             case 'medium':
             default:
-                return 16; // 8 seconds at 120 BPM
+                baseHold = 2000;
+                break;
         }
+
+        if (group === 'movingHead') {
+            if (mode === 'rave') {
+                return 300;
+            }
+            return Math.max(600, Math.round(baseHold * 0.7));
+        }
+
+        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
+            return 300;
+        }
+
+        return baseHold;
+    }
+
+    private getBeatsPerChange(mode: ReactivityMode, group?: LightGroupName): number {
+        let baseBeats: number;
+        switch (mode) {
+            case 'easy':
+                baseBeats = 16; // 8 seconds at 120 BPM
+                break;
+            case 'very_reactive':
+                baseBeats = 6;  // 3 seconds at 120 BPM
+                break;
+            case 'rave':
+                baseBeats = 4;  // 2 seconds at 120 BPM
+                break;
+            case 'medium':
+            default:
+                baseBeats = 16; // 8 seconds at 120 BPM
+                break;
+        }
+
+        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
+            return 1;
+        }
+
+        if (group === 'movingHead') {
+            if (mode === 'rave') {
+                return 1;
+            }
+            return Math.max(2, Math.round(baseBeats * 0.6));
+        }
+
+        return baseBeats;
     }
 
     private normalizeReactivityMode(mode?: string | null): ReactivityMode {
@@ -2491,10 +2919,14 @@ export class LightShowService {
         const secondary = palette.secondary;
         const randomHue = Math.random() * 360;
         const vivid = this.hslToRgb(randomHue, 70, 55);
-        const randomBlend = group === 'movingHead' ? 0.35 : 0.28;
+        const baseRandomBlend = group === 'movingHead' ? 0.35 : 0.28;
+        const randomBias = this.clamp01(randomStrength);
+        const randomBlend = this.clamp01(baseRandomBlend + randomBias * 0.25);
+        const accentBlend = this.clamp01(0.25 + randomBias * 0.15);
+        const secondaryBlend = this.clamp01(0.18 + randomBias * 0.1);
         let color = this.mixColors(primary, vivid, randomBlend);
-        color = this.mixColors(color, accent, 0.25);
-        color = this.mixColors(color, secondary, 0.18);
+        color = this.mixColors(color, accent, accentBlend);
+        color = this.mixColors(color, secondary, secondaryBlend);
         return color;
     }
 
@@ -2536,12 +2968,14 @@ export class LightShowService {
         now: number,
         group: 'wash' | 'par' | 'movingHead' | 'accent',
     ): ColorRGB {
+        // Instant color changes - no smoothing
         const targetClamped: ColorRGB = {
             r: this.clamp01(target.r),
             g: this.clamp01(target.g),
             b: this.clamp01(target.b),
         };
 
+        // Update state for tracking but return target immediately
         let state = this.lightColorState[lightId];
         if (!state) {
             state = {
@@ -2553,41 +2987,8 @@ export class LightShowService {
             };
             this.lightColorState[lightId] = state;
         }
-
-        // FIXED: Moderate threshold - low enough to be reactive, high enough to prevent flicker
-        const colorDist = this.colorDistance(state.target, targetClamped);
-        const targetChanged = colorDist > 0.08; // More responsive threshold
-        if (targetChanged) {
-            if (this.verboseLogging) {
-                console.log(
-                    `[COLOR CHANGE] ${lightId}: distance=${colorDist.toFixed(3)} ` +
-                    `old=(${state.target.r.toFixed(2)},${state.target.g.toFixed(2)},${state.target.b.toFixed(2)}) ` +
-                    `new=(${targetClamped.r.toFixed(2)},${targetClamped.g.toFixed(2)},${targetClamped.b.toFixed(2)})`
-                );
-            }
-            state.startColor = state.current;
-            state.target = targetClamped;
-            state.startTime = now;
-            const distance = Math.max(0.05, this.colorDistance(state.startColor, state.target));
-            // Fast color transitions
-            const baseDuration =
-                group === 'wash' ? 250 : group === 'par' ? 200 : group === 'movingHead' ? 150 : 200;
-            const paletteMultiplier = this.paletteTransitionActive ? 1.3 : 1.0;
-            state.duration = Math.max(100, baseDuration * paletteMultiplier);
-        }
-
-        const duration = state.duration || 300;
-        const elapsed = now - state.startTime;
-        const progress = duration <= 0 ? 1 : this.clamp01(elapsed / duration);
-        const eased = this.easeInOutCubic(progress);
-        const blended = this.mixColors(state.startColor, state.target, eased);
-
-        // Direct color application - no per-frame step limiting
-        state.current = {
-            r: this.clamp01(blended.r),
-            g: this.clamp01(blended.g),
-            b: this.clamp01(blended.b),
-        };
+        state.current = targetClamped;
+        state.target = targetClamped;
 
         if (group === 'wash' || group === 'accent') {
             this.washPrevColors[lightId] = state.current;

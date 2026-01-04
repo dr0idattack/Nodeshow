@@ -68,19 +68,18 @@
       "address": 40,
       "channels": {
         "pan": 40,
-        "pan_fine": 41,
-        "tilt": 42,
-        "dimmer": 43,
-        "red": 44,
-        "green": 45,
-        "blue": 46,
-        "strobe": 47,
-        "programs": 48,
-        "speed": 49
+        "tilt": 41,
+        "dimmer": 42,
+        "red": 43,
+        "green": 44,
+        "blue": 45,
+        "white": 46,
+        "speed": 47,
+        "mode": 48
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true,
-      "note": "BSBL trying 16-bit pan: Ch1=Pan coarse, Ch2=Pan fine, Ch3=Tilt"
+      "note": "9-channel mode: Pan, Tilt, Dimmer, R, G, B, W, Speed(0=fast), Mode(0)"
     },
     "moving2": {
       "name": "BSBL Moving Head Light 2",
@@ -88,19 +87,18 @@
       "address": 50,
       "channels": {
         "pan": 50,
-        "pan_fine": 51,
-        "tilt": 52,
-        "dimmer": 53,
-        "red": 54,
-        "green": 55,
-        "blue": 56,
-        "strobe": 57,
-        "programs": 58,
-        "speed": 59
+        "tilt": 51,
+        "dimmer": 52,
+        "red": 53,
+        "green": 54,
+        "blue": 55,
+        "white": 56,
+        "speed": 57,
+        "mode": 58
       },
       "max_intensity": 255,
       "beat_pulse_enabled": true,
-      "note": "BSBL trying 16-bit pan: Ch1=Pan coarse, Ch2=Pan fine, Ch3=Tilt"
+      "note": "9-channel mode: Pan, Tilt, Dimmer, R, G, B, W, Speed(0=fast), Mode(0)"
     }
   }
 }

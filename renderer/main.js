@@ -30,6 +30,7 @@ class NodeShowRenderer {
         // Song configuration system
         this.songsConfig = null;
         this.currentSong = null;
+        this.settingsConfig = null;
 
         this.biasColorMap = {
             red: { hue: 0, saturation: 100, brightness: 80 },
@@ -66,6 +67,7 @@ class NodeShowRenderer {
             this.setupDiagnostics();
             this.loadSongConfiguration();
             this.startUpdateLoop();
+            await this.applyPersistedSettings();
             this.logActivity('NodeShow initialized successfully');
         } catch (error) {
             console.error('Failed to initialize NodeShow:', error);
@@ -632,6 +634,9 @@ class NodeShowRenderer {
                 }
             }
 
+            const timeData = this.webAudioAnalyzer.getTimeData();
+            const sampleRate = this.webAudioAnalyzer.getSampleRate();
+
             // Always send audio data to main process for DMX control and visualization
             window.electronAPI.send('audio-data-from-renderer', {
                 current_level: audioLevel,
@@ -644,6 +649,8 @@ class NodeShowRenderer {
                 beat_detected: beatDetected,
                 tempo: musicData.tempo,
                 confidence: musicData.confidence || 0,
+                time_data: timeData,
+                sample_rate: sampleRate,
             });
         } catch (error) {
             console.warn('Error updating Web Audio data:', error);
@@ -865,19 +872,25 @@ class NodeShowRenderer {
         // Configuration saving logic
     }
 
-    openSettings() {
+    async openSettings() {
         this.logActivity('Opening settings...');
         const modal = document.getElementById('settings-modal');
         modal.classList.remove('hidden');
 
         // Load current settings
-        this.loadCurrentSettings();
+        await this.loadCurrentSettings();
     }
 
-    loadCurrentSettings() {
+    async loadCurrentSettings() {
         // Load current settings into the modal
         try {
-            const settings = JSON.parse(localStorage.getItem('nodeshow-settings')) || this.getDefaultSettings();
+            const defaults = this.getDefaultSettings();
+            let settingsConfig = null;
+            if (window.electronAPI && window.electronAPI.getSettingsConfig) {
+                settingsConfig = await window.electronAPI.getSettingsConfig();
+            }
+            this.settingsConfig = settingsConfig;
+            const settings = this.resolveSettingsFromConfig(settingsConfig, defaults);
 
             document.getElementById('sample-rate').value = settings.audio.sampleRate;
             document.getElementById('chunk-size').value = settings.audio.chunkSize;
@@ -889,6 +902,27 @@ class NodeShowRenderer {
             document.getElementById('beat-sensitivity').value = settings.performance.beatSensitivity;
             document.getElementById('lights-config-path').value = settings.lighting.configPath;
             document.getElementById('auto-save-config').checked = settings.lighting.autoSave;
+
+            document.getElementById('ai-enabled').checked = settings.audioIntelligence.enabled;
+            document.getElementById('ai-model-path').value = settings.audioIntelligence.modelPath;
+            document.getElementById('ai-inference-interval').value = settings.audioIntelligence.inferenceIntervalMs;
+            document.getElementById('ai-siren-confidence').value = settings.audioIntelligence.thresholds.sirenConfidence;
+            document.getElementById('ai-vocal-confidence').value = settings.audioIntelligence.thresholds.vocalConfidence;
+            document.getElementById('ai-applause-confidence').value = settings.audioIntelligence.thresholds.applauseConfidence;
+            document.getElementById('ai-impact-confidence').value = settings.audioIntelligence.thresholds.impactConfidence;
+            document.getElementById('ai-bass-drop-multiplier').value =
+                settings.audioIntelligence.thresholds.bassDropMultiplier;
+            document.getElementById('ai-build-up-duration').value =
+                settings.audioIntelligence.thresholds.buildUpDuration;
+            document.getElementById('ai-silence-threshold').value =
+                settings.audioIntelligence.thresholds.silenceThreshold;
+            document.getElementById('ai-silence-duration').value =
+                settings.audioIntelligence.thresholds.silenceDuration;
+
+            const eventToggles = document.querySelectorAll('.ai-event-toggle');
+            eventToggles.forEach((checkbox) => {
+                checkbox.checked = settings.audioIntelligence.enabledEvents.includes(checkbox.value);
+            });
 
             // Silence settings
             const silenceSettings = settings.silence || { threshold: 0.15, duration: 3 };
@@ -937,7 +971,151 @@ class NodeShowRenderer {
                 threshold: 0.15,
                 duration: 3,
             },
+            audioIntelligence: {
+                enabled: false,
+                modelPath: '',
+                inferenceIntervalMs: 500,
+                enabledEvents: [
+                    'siren',
+                    'vocal_start',
+                    'vocal_end',
+                    'bass_drop',
+                    'build_up',
+                    'applause',
+                    'impact',
+                    'silence',
+                ],
+                thresholds: {
+                    sirenConfidence: 0.7,
+                    vocalConfidence: 0.6,
+                    applauseConfidence: 0.65,
+                    impactConfidence: 0.7,
+                    bassDropMultiplier: 3.0,
+                    buildUpDuration: 4000,
+                    silenceThreshold: 0.05,
+                    silenceDuration: 2000,
+                },
+            },
         };
+    }
+
+    resolveSettingsFromConfig(config, defaults) {
+        const settings = JSON.parse(JSON.stringify(defaults));
+        if (!config) {
+            const cached = localStorage.getItem('nodeshow-settings');
+            return cached ? { ...settings, ...JSON.parse(cached) } : settings;
+        }
+
+        if (config.audio) {
+            settings.audio.sampleRate = config.audio.sample_rate ?? settings.audio.sampleRate;
+            settings.audio.chunkSize = config.audio.chunk_size ?? settings.audio.chunkSize;
+            settings.audio.ultraLowLatency = config.audio.ultra_low_latency ?? settings.audio.ultraLowLatency;
+            settings.audio.device = config.audio.input_device ?? settings.audio.device;
+            settings.performance.beatSensitivity = config.audio.beat_sensitivity ?? settings.performance.beatSensitivity;
+        }
+        if (config.dmx) {
+            settings.dmx.port = config.dmx.port ?? settings.dmx.port;
+            settings.dmx.universe = config.dmx.universe_size ?? settings.dmx.universe;
+            settings.dmx.simulation = config.dmx.simulate_mode ?? settings.dmx.simulation;
+        }
+        if (config.ui) {
+            settings.performance.guiUpdateRate = config.ui.update_rate_fps ?? settings.performance.guiUpdateRate;
+        }
+        if (config.lighting) {
+            settings.lighting.configPath = config.lighting.config_path ?? settings.lighting.configPath;
+            settings.lighting.autoSave = config.lighting.auto_save ?? settings.lighting.autoSave;
+        }
+        if (config.silence) {
+            settings.silence.threshold = config.silence.threshold ?? settings.silence.threshold;
+            settings.silence.duration = config.silence.duration ?? settings.silence.duration;
+        }
+        if (config.audio_intelligence) {
+            settings.audioIntelligence.enabled = config.audio_intelligence.enabled ?? settings.audioIntelligence.enabled;
+            settings.audioIntelligence.modelPath = config.audio_intelligence.model_path ?? settings.audioIntelligence.modelPath;
+            settings.audioIntelligence.inferenceIntervalMs =
+                config.audio_intelligence.inference_interval_ms ?? settings.audioIntelligence.inferenceIntervalMs;
+            settings.audioIntelligence.enabledEvents =
+                config.audio_intelligence.enabled_events ?? settings.audioIntelligence.enabledEvents;
+            const thresholds = config.audio_intelligence.thresholds || {};
+            settings.audioIntelligence.thresholds.sirenConfidence =
+                thresholds.siren_confidence ?? settings.audioIntelligence.thresholds.sirenConfidence;
+            settings.audioIntelligence.thresholds.vocalConfidence =
+                thresholds.vocal_confidence ?? settings.audioIntelligence.thresholds.vocalConfidence;
+            settings.audioIntelligence.thresholds.applauseConfidence =
+                thresholds.applause_confidence ?? settings.audioIntelligence.thresholds.applauseConfidence;
+            settings.audioIntelligence.thresholds.impactConfidence =
+                thresholds.impact_confidence ?? settings.audioIntelligence.thresholds.impactConfidence;
+            settings.audioIntelligence.thresholds.bassDropMultiplier =
+                thresholds.bass_drop_multiplier ?? settings.audioIntelligence.thresholds.bassDropMultiplier;
+            settings.audioIntelligence.thresholds.buildUpDuration =
+                thresholds.build_up_duration ?? settings.audioIntelligence.thresholds.buildUpDuration;
+            settings.audioIntelligence.thresholds.silenceThreshold =
+                thresholds.silence_threshold ?? settings.audioIntelligence.thresholds.silenceThreshold;
+            settings.audioIntelligence.thresholds.silenceDuration =
+                thresholds.silence_duration ?? settings.audioIntelligence.thresholds.silenceDuration;
+        }
+
+        return settings;
+    }
+
+    async applyPersistedSettings() {
+        const defaults = this.getDefaultSettings();
+        let settingsConfig = null;
+        if (window.electronAPI && window.electronAPI.getSettingsConfig) {
+            settingsConfig = await window.electronAPI.getSettingsConfig();
+        }
+        this.settingsConfig = settingsConfig;
+        const settings = this.resolveSettingsFromConfig(settingsConfig, defaults);
+        this.applySettingsToSystems(settings);
+    }
+
+    mergeSettingsConfig(baseConfig, settings) {
+        const config = baseConfig ? JSON.parse(JSON.stringify(baseConfig)) : {};
+        config.audio = {
+            ...(config.audio || {}),
+            sample_rate: settings.audio.sampleRate,
+            chunk_size: settings.audio.chunkSize,
+            ultra_low_latency: settings.audio.ultraLowLatency,
+            input_device: settings.audio.device,
+            beat_sensitivity: settings.performance.beatSensitivity,
+        };
+        config.dmx = {
+            ...(config.dmx || {}),
+            port: settings.dmx.port,
+            universe_size: settings.dmx.universe,
+            simulate_mode: settings.dmx.simulation,
+        };
+        config.ui = {
+            ...(config.ui || {}),
+            update_rate_fps: settings.performance.guiUpdateRate,
+        };
+        config.lighting = {
+            ...(config.lighting || {}),
+            config_path: settings.lighting.configPath,
+            auto_save: settings.lighting.autoSave,
+        };
+        config.silence = {
+            threshold: settings.silence.threshold,
+            duration: settings.silence.duration,
+        };
+        config.audio_intelligence = {
+            enabled: settings.audioIntelligence.enabled,
+            model_path: settings.audioIntelligence.modelPath,
+            inference_interval_ms: settings.audioIntelligence.inferenceIntervalMs,
+            enabled_events: settings.audioIntelligence.enabledEvents,
+            thresholds: {
+                siren_confidence: settings.audioIntelligence.thresholds.sirenConfidence,
+                vocal_confidence: settings.audioIntelligence.thresholds.vocalConfidence,
+                applause_confidence: settings.audioIntelligence.thresholds.applauseConfidence,
+                impact_confidence: settings.audioIntelligence.thresholds.impactConfidence,
+                bass_drop_multiplier: settings.audioIntelligence.thresholds.bassDropMultiplier,
+                build_up_duration: settings.audioIntelligence.thresholds.buildUpDuration,
+                silence_threshold: settings.audioIntelligence.thresholds.silenceThreshold,
+                silence_duration: settings.audioIntelligence.thresholds.silenceDuration,
+            },
+        };
+
+        return config;
     }
 
     setupSettingsModal() {
@@ -978,7 +1156,9 @@ class NodeShowRenderer {
 
         // Apply settings
         document.getElementById('apply-settings').addEventListener('click', () => {
-            this.applySettings();
+            this.applySettings().catch((error) => {
+                this.logActivity(`Error applying settings: ${error.message}`, 'error');
+            });
         });
 
         // Reset settings
@@ -992,10 +1172,14 @@ class NodeShowRenderer {
         });
     }
 
-    applySettings() {
+    async applySettings() {
         try {
             const silenceThresholdEl = document.getElementById('silence-threshold');
             const silenceDurationEl = document.getElementById('silence-duration');
+            const eventToggles = document.querySelectorAll('.ai-event-toggle');
+            const enabledEvents = Array.from(eventToggles)
+                .filter((checkbox) => checkbox.checked)
+                .map((checkbox) => checkbox.value);
 
             const settings = {
                 audio: {
@@ -1021,10 +1205,31 @@ class NodeShowRenderer {
                     threshold: silenceThresholdEl ? parseFloat(silenceThresholdEl.value) : 0.15,
                     duration: silenceDurationEl ? parseFloat(silenceDurationEl.value) : 3,
                 },
+                audioIntelligence: {
+                    enabled: document.getElementById('ai-enabled').checked,
+                    modelPath: document.getElementById('ai-model-path').value.trim(),
+                    inferenceIntervalMs: parseInt(document.getElementById('ai-inference-interval').value),
+                    enabledEvents,
+                    thresholds: {
+                        sirenConfidence: parseFloat(document.getElementById('ai-siren-confidence').value),
+                        vocalConfidence: parseFloat(document.getElementById('ai-vocal-confidence').value),
+                        applauseConfidence: parseFloat(document.getElementById('ai-applause-confidence').value),
+                        impactConfidence: parseFloat(document.getElementById('ai-impact-confidence').value),
+                        bassDropMultiplier: parseFloat(document.getElementById('ai-bass-drop-multiplier').value),
+                        buildUpDuration: parseFloat(document.getElementById('ai-build-up-duration').value),
+                        silenceThreshold: parseFloat(document.getElementById('ai-silence-threshold').value),
+                        silenceDuration: parseFloat(document.getElementById('ai-silence-duration').value),
+                    },
+                },
             };
 
             // Save settings
             localStorage.setItem('nodeshow-settings', JSON.stringify(settings));
+            const mergedConfig = this.mergeSettingsConfig(this.settingsConfig, settings);
+            if (window.electronAPI && window.electronAPI.saveSettingsConfig) {
+                await window.electronAPI.saveSettingsConfig(mergedConfig);
+                this.settingsConfig = mergedConfig;
+            }
 
             // Apply settings to running systems
             this.applySettingsToSystems(settings);
@@ -1034,15 +1239,15 @@ class NodeShowRenderer {
 
             this.logActivity('Settings applied successfully');
         } catch (error) {
-            this.logActivity(`Error applying settings: ${error.message}`, 'error');
+            throw error;
         }
     }
 
     applySettingsToSystems(settings) {
         // Apply audio settings
-        if (this.audioAnalyzer) {
+        if (this.webAudioAnalyzer) {
             try {
-                this.audioAnalyzer.setReactivityModeRuntime('medium'); // Apply based on sensitivity
+                this.webAudioAnalyzer.setBeatSensitivity(settings.performance.beatSensitivity);
             } catch (error) {
                 console.warn('Error applying audio settings:', error);
             }
@@ -1081,6 +1286,28 @@ class NodeShowRenderer {
         document.getElementById('beat-sensitivity').value = defaults.performance.beatSensitivity;
         document.getElementById('lights-config-path').value = defaults.lighting.configPath;
         document.getElementById('auto-save-config').checked = defaults.lighting.autoSave;
+        document.getElementById('ai-enabled').checked = defaults.audioIntelligence.enabled;
+        document.getElementById('ai-model-path').value = defaults.audioIntelligence.modelPath;
+        document.getElementById('ai-inference-interval').value = defaults.audioIntelligence.inferenceIntervalMs;
+        document.getElementById('ai-siren-confidence').value = defaults.audioIntelligence.thresholds.sirenConfidence;
+        document.getElementById('ai-vocal-confidence').value = defaults.audioIntelligence.thresholds.vocalConfidence;
+        document.getElementById('ai-applause-confidence').value =
+            defaults.audioIntelligence.thresholds.applauseConfidence;
+        document.getElementById('ai-impact-confidence').value =
+            defaults.audioIntelligence.thresholds.impactConfidence;
+        document.getElementById('ai-bass-drop-multiplier').value =
+            defaults.audioIntelligence.thresholds.bassDropMultiplier;
+        document.getElementById('ai-build-up-duration').value =
+            defaults.audioIntelligence.thresholds.buildUpDuration;
+        document.getElementById('ai-silence-threshold').value =
+            defaults.audioIntelligence.thresholds.silenceThreshold;
+        document.getElementById('ai-silence-duration').value =
+            defaults.audioIntelligence.thresholds.silenceDuration;
+
+        const eventToggles = document.querySelectorAll('.ai-event-toggle');
+        eventToggles.forEach((checkbox) => {
+            checkbox.checked = defaults.audioIntelligence.enabledEvents.includes(checkbox.value);
+        });
 
         // Reset silence settings
         const silenceThresholdEl = document.getElementById('silence-threshold');

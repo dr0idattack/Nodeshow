@@ -7,9 +7,11 @@ This file is the canonical architecture reference for NodeShow. Keep documentati
 
 1. Renderer captures audio features and sends them over IPC (`audio-data-from-renderer`).
 2. Main process forwards features into the lighting runtime via `LightShowService`.
-3. `LightShowService` builds palettes, group patterns, beat envelopes, and per-light target states.
-4. `DMXEngine` applies gating and step clamps to staged channel updates.
-5. `DMXController` writes DMX channels through `SerialDMXDriver` (hardware) or a null driver (sim).
+3. If AI audio intelligence is enabled, `AudioEventDetector` processes audio frames and detects events.
+4. Detected audio events are forwarded to `LightShowService` via `updateAudioEvents()`.
+5. `LightShowService` builds palettes, group patterns, beat envelopes, event effects, and per-light target states.
+6. `DMXEngine` applies gating and step clamps to staged channel updates.
+7. `DMXController` writes DMX channels through `SerialDMXDriver` (hardware) or a null driver (sim).
 
 ## Service Layer (Orchestration)
 
@@ -22,6 +24,7 @@ This file is the canonical architecture reference for NodeShow. Keep documentati
 ## Core Components (Engines & Controllers)
 
 - `src/audio/AudioAnalyzer.ts`: Real-time audio processing and BPM detection.
+- `src/audio/AudioEventDetector.ts`: AI-powered audio event detection using TensorFlow.js and YAMNet.
 - `src/engine/LightShowEngine.ts`: Legacy effect-based engine (par_impact, wash_pulse, etc.).
 - `src/engine/ColorEngine.ts`: Palette selection and color generation.
 - `src/dmx/DMXEngine.ts`: Per-frame DMX safeguards (min on/off and step clamps).
@@ -100,3 +103,84 @@ Wash (Wall Washer 24x3W, 7-channel):
 - Use `./start.sh` for a full bootstrap.
 - `LightShowService` is the active lighting runtime; `LightShowEngine` is legacy.
 - Avoid altering BPM logic in `src/audio/AudioAnalyzer.ts` without explicit request.
+
+## AI Audio Intelligence (Implemented)
+
+The AI audio intelligence system uses TensorFlow.js with the YAMNet audio event classification model
+to detect specific audio events and trigger context-aware lighting responses.
+
+### Architecture
+
+- **AudioEventDetector** (`src/audio/AudioEventDetector.ts`): Core event detection engine that
+  combines YAMNet model predictions with custom audio heuristics.
+- **Event Pipeline**: Audio frames from renderer → AudioEventDetector → LightShowService
+- **Event Types**: siren, vocal_start, vocal_end, bass_drop, build_up, applause, impact, silence,
+  genre_change
+
+### Detection Methods
+
+1. **YAMNet Model Predictions**: Detects sirens, vocals, applause, and impacts using pre-trained
+   audio classification model
+2. **Custom Heuristics**: Analyzes audio features for bass drops (bass energy spikes), build-ups
+   (rising energy over time), and silence (low energy periods)
+
+### Event-to-Lighting Mapping
+
+Each event type triggers specific lighting responses defined in `LightShowService.getEventResponses()`:
+
+- **siren**: Red/blue alternating flash on PAR lights (priority 90, 2s duration)
+- **bass_drop**: White flash on all lights (priority 100, 450ms duration, 300ms cooldown)
+- **impact**: White flash on all lights (priority 95, 180ms duration, 150ms cooldown)
+- **applause**: Cyan/magenta alternating on wash lights (priority 70, 1.5s duration, 500ms cooldown)
+- **vocal_start**: White on moving heads + cyan/magenta on PARs (priority 60/65, 2s duration)
+- **vocal_end**: Dim blue on wash lights (priority 55, 2.5s duration)
+- **build_up**: Orange glow on all lights (priority 55, 2s duration, 1s cooldown)
+- **silence**: Dim blue ambient on all lights (priority 65, 4s duration, 1s cooldown)
+
+Effects support two modes:
+- **replace**: Override normal lighting entirely
+- **overlay**: Blend effect with existing lighting patterns
+
+### Configuration
+
+Enable via `config/settings.json` under `audio_intelligence`:
+
+```json
+{
+  "audio_intelligence": {
+    "enabled": true,
+    "model_path": "/path/to/yamnet/model.json",
+    "inference_interval_ms": 500,
+    "enabled_events": ["siren", "vocal_start", "bass_drop", ...],
+    "thresholds": {
+      "siren_confidence": 0.7,
+      "vocal_confidence": 0.6,
+      "applause_confidence": 0.65,
+      "impact_confidence": 0.7,
+      "bass_drop_multiplier": 3.0,
+      "build_up_duration": 4000,
+      "silence_threshold": 0.05,
+      "silence_duration": 2000
+    }
+  }
+}
+```
+
+Environment variable overrides:
+- `NODE_SHOW_AUDIO_INTELLIGENCE=1` - Force enable (0 to disable)
+- `NODE_SHOW_YAMNET_MODEL_URL=/path/to/model.json` - Override model path
+
+### Model Setup
+
+- YAMNet model loaded locally via `tf.loadGraphModel()` (no npm package dependency)
+- Store model outside repo (example: `/Users/jpthomp137/dev/nodeshow-models/yamnet/model.json`)
+- Model expects 16kHz audio, 0.975s windows (~15,600 samples)
+- Inference runs at configurable interval (default 500ms) to balance detection latency and CPU usage
+
+### Implementation Details
+
+- Audio resampling: Input audio resampled from native rate (44.1kHz) to YAMNet's 16kHz requirement
+- Queue-based processing: Audio frames queued and batched to match YAMNet's window size
+- Event cooldowns: Prevents rapid re-triggering of same event type
+- Priority system: Higher priority events can override lower priority active effects
+- Logging: Detected events logged with 1.5s cooldown to avoid console spam

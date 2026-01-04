@@ -31,6 +31,7 @@ class WebAudioAnalyzer {
         this.confidenceLevel = 0;
         this.beatDetected = false;
         this.beatStrength = 0;
+        this.beatSensitivity = 1.0;
         
         // Musical frequency ranges (Hz) - proper instrument separation
         this.bassRange = [40, 150];      // Bass guitar, kick drums, sub-bass (20-150Hz)
@@ -265,7 +266,8 @@ class WebAudioAnalyzer {
 
         // Adaptive threshold: median + multiplier * variance
         // Lower multiplier = more sensitive
-        const sensitivity = 1.5; // Tuned for good balance
+        const sensitivityScale = Math.max(0.1, this.beatSensitivity || 1.0);
+        const sensitivity = 1.5 / sensitivityScale;
         const threshold = median + (sensitivity * mad);
 
         // Tempo-based timing gate to prevent double-triggering
@@ -454,6 +456,7 @@ class WebAudioAnalyzer {
     }
 
     setReactivityMode(mode) {
+        this.reactivityMode = mode;
         if (this.analyserNode) {
             switch (mode) {
                 case 'easy':
@@ -468,6 +471,13 @@ class WebAudioAnalyzer {
             }
         }
         console.log(`WebAudioAnalyzer: Reactivity mode set to ${mode}`);
+    }
+
+    setBeatSensitivity(value) {
+        if (!Number.isFinite(value)) {
+            return;
+        }
+        this.beatSensitivity = Math.max(0.1, Math.min(5.0, value));
     }
     
     async cleanup() {
@@ -519,5 +529,9 @@ class WebAudioAnalyzer {
             this.analyserNode.getByteTimeDomainData(this.timeData);
         }
         return new Uint8Array(this.timeData);
+    }
+
+    getSampleRate() {
+        return this.audioContext ? this.audioContext.sampleRate : 44100;
     }
 }
