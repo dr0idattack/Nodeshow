@@ -1,0 +1,79 @@
+Fixture 1: CO-Z Par 1
+DMX Start Address: 1
+
+Total Channels: 6
+
+Channel Map:
+
+Channel 1: Intensity / Master Dimmer (Value: 255)
+
+Channel 2: Intensity / R (Value: 255)
+
+Channel 3: Intensity / G (Value: 255)
+
+Channel 4: Intensity / B (Value: 255)
+
+Channel 5: Intensity / Strobe
+
+Channel 6: Other settings
+
+Fixture 2: CO-Z Par 7
+DMX Start Address: 7
+
+Total Channels: 6
+
+Channel Map:
+
+Channel 7: Intensity / Master Dimmer (Value: 255)
+
+Channel 8: Intensity / R (Value: 255)
+
+Channel 9: Intensity / G (Value: 255)
+
+Channel 10: Intensity / B (Value: 255)
+
+Channel 11: Intensity / Strobe
+
+Channel 12: Other settings
+
+Fixture 3: Wall Washer 24x3W
+DMX Start Address: 13
+
+Total Channels: 7
+
+Channel Map:
+
+Channel 13: Master Dimmer (Value: 255)
+
+Channel 14: Red (Value: 255)
+
+Channel 15: Green (Value: 255)
+
+Channel 16: Blue (Value: 255)
+
+Channel 17: Strobe / Shutter (Value: 0)
+
+Channel 18: Macro / Auto Program (Value: 0)
+
+Channel 19: Speed / Time (Value: 0)
+
+Fixture 4: Wall Washer 24x3W (Duplicate)
+DMX Start Address: 20
+
+Total Channels: 7
+
+Channel Map:
+
+Channel 20: Master Dimmer (Value: 255)
+
+Channel 21: Red (Value: 255)
+
+Channel 22: Green (Value: 255)
+
+Channel 23: Blue (Value: 255)
+
+Channel 24: Strobe / Shutter (Value: 0)
+
+Channel 25: Macro / Auto Program (Value: 0)
+
+Channel 26: Speed / Time (Value: 0)

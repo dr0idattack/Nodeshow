@@ -58,6 +58,23 @@ const TARGET_WINDOW_SECONDS = 0.975;
 const TARGET_WINDOW_SAMPLES = Math.round(TARGET_SAMPLE_RATE * TARGET_WINDOW_SECONDS);
 const INFERENCE_INTERVAL_MS = 500;
 
+/**
+ * YAMNet class indices for specific audio events.
+ * See: https://github.com/tensorflow/models/blob/master/research/audioset/yamnet/yamnet_class_map.csv
+ */
+const YAMNET_CLASSES = {
+    // Speech/vocals (classes 0-16)
+    VOCAL_START: 0,
+    VOCAL_END: 16,
+    // Applause (class 87: Clapping)
+    APPLAUSE: 87,
+    // Siren (classes 396-400: Emergency vehicle, Siren, Civil defense siren, etc.)
+    SIREN_START: 396,
+    SIREN_END: 400,
+    // Impact (class 427: Thump, thud)
+    IMPACT: 427,
+} as const;
+
 export class AudioEventDetector {
     private model: tf.GraphModel | null = null;
     private modelInputShape: number[] | null = null;
@@ -305,10 +322,10 @@ export class AudioEventDetector {
             return;
         }
 
-        const sirenConfidence = this.maxRange(scores, 396, 400);
-        const vocalConfidence = this.maxRange(scores, 0, 16);
-        const applauseConfidence = scores[87] ?? 0;
-        const impactConfidence = scores[427] ?? 0;
+        const sirenConfidence = this.maxRange(scores, YAMNET_CLASSES.SIREN_START, YAMNET_CLASSES.SIREN_END);
+        const vocalConfidence = this.maxRange(scores, YAMNET_CLASSES.VOCAL_START, YAMNET_CLASSES.VOCAL_END);
+        const applauseConfidence = scores[YAMNET_CLASSES.APPLAUSE] ?? 0;
+        const impactConfidence = scores[YAMNET_CLASSES.IMPACT] ?? 0;
 
         if (this.enabledEvents.has('siren') && sirenConfidence >= this.thresholds.sirenConfidence) {
             events.push({ type: 'siren', confidence: sirenConfidence, timestamp: now });
