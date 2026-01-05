@@ -1097,8 +1097,10 @@ export class LightShowService {
             }
         }
 
-        // Move on beat OR time-based fallback
-        const shouldMove = beatDetected || timeSinceLastMove > timeTriggerMs;
+        // Move on beat OR time-based fallback (easy mode uses time-based only)
+        const shouldMove = mode === 'easy'
+            ? timeSinceLastMove > timeTriggerMs
+            : beatDetected || timeSinceLastMove > timeTriggerMs;
 
         if (shouldMove && timeSinceLastMove > LightShowService.MIN_MOVE_INTERVAL_MS) {
             state.lastMoveTime = now;
