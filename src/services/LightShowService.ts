@@ -78,6 +78,7 @@ export class LightShowService {
     private readonly verboseLogging = process.env.NODE_SHOW_LIGHT_DEBUG === '1';
     private readonly clampLogging = process.env.NODE_SHOW_DMX_CLAMP_DEBUG === '1';
     private readonly channelDebug = process.env.NODE_SHOW_DMX_CHANNEL_DEBUG === '1';
+    private readonly raveStrobeCooldownMs = 250;
     private currentSongConfig: SongConfig | null = null;
     private lastBeatTime = 0;
     private previousTempo = 0;
@@ -133,6 +134,7 @@ export class LightShowService {
     private beatRandomOverrides: { [key: string]: ColorRGB | null } = {};
     private beatRandomExpiry = 0;
     private lastBeatChangeTime = 0;
+    private lastRaveStrobeTime = 0;
     private readonly beatChangeMinInterval = 300; // Minimum 300ms between beat state changes
 
     // Palette transition smoothing to prevent color flashes
@@ -739,9 +741,12 @@ export class LightShowService {
             const accentWeight = this.computeAccentWeight(now, tempo, beatEnvelope, profile);
             const accentColor = this.accentActive && this.accentColor ? this.accentColor : null;
 
-            const randomStrength = isStartup
+            let randomStrength = isStartup
                 ? 0
                 : clamp01((this.currentSongConfig?.random_color_percentage ?? 0) / 100);
+            if (normalizedMode === 'rave') {
+                randomStrength = Math.max(randomStrength, 0.2);
+            }
             if (randomStrength === 0 && Object.keys(this.beatRandomOverrides).length > 0) {
                 this.beatRandomOverrides = {};
             }
@@ -812,6 +817,11 @@ export class LightShowService {
                     this.previousPalette = null;
                 }
             }
+
+            const raveStrobeActive =
+                normalizedMode === 'rave' &&
+                beatRisingEdge &&
+                now - this.lastRaveStrobeTime > this.raveStrobeCooldownMs;
 
             lightIds.forEach((lightId, index) => {
                 const light = lightsConfig.lights[lightId];
@@ -1054,6 +1064,10 @@ export class LightShowService {
                     }
                 }
 
+                if (raveStrobeActive && !light.channels.strobe) {
+                    dimmerVal = Math.min(dimmerCap, Math.round(dimmerVal * 1.25));
+                }
+
                 const baseChannelSmoothing = isWash ? this.washChannelSmoothing : this.parChannelSmoothing;
                 const smoothingRamp = this.getChannelSmoothingRamp(now);
                 const smoothingFactor = clamp01(
@@ -1156,7 +1170,15 @@ export class LightShowService {
                         allChannels[light.channels.speed] = 0;
                     }
                 }
+
+                if (raveStrobeActive && light.channels.strobe !== undefined) {
+                    allChannels[light.channels.strobe] = 80;
+                }
             });
+
+            if (raveStrobeActive) {
+                this.lastRaveStrobeTime = now;
+            }
 
             // DIAGNOSTIC: Log color output during audio peaks to identify flash source
             const diagLogging = envelope.treble > 0.7 || envelope.bass > 0.8 || musicInfo.beat_detected;

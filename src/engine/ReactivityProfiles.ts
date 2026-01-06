@@ -96,7 +96,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         mhBeatsPerMove: 4,
         mhMoveRange: 1.0,
         colorChangeFrequency: 1,
-        randomColorChance: 0.25,
+        randomColorChance: 0.5,
     },
 };
 
@@ -153,14 +153,14 @@ export function getReactivityProfile(mode: ReactivityMode): ReactivityProfile {
         case 'rave':
             return {
                 intensityBoost: 1.8,
-                intensitySmoothing: 0.22,
-                beatGain: 2.5,
+                intensitySmoothing: 0.18,
+                beatGain: 3.0,
                 washBaseSwing: 0.60,
                 washMotion: 0.18,
-                washBeatImpact: 0.60,
+                washBeatImpact: 0.75,
                 washBlendResponse: 0.55,
                 parMotion: 0.18,
-                parBeatImpact: 0.65,
+                parBeatImpact: 0.8,
                 parBlendResponse: 0.55,
                 accentProbabilityBase: 0.38,
                 accentProbabilityBeat: 0.70,
@@ -261,7 +261,7 @@ export function getMovingHeadHoldMs(mode: ReactivityMode): number {
         case 'very_reactive':
             return 2000;
         case 'rave':
-            return 1600;
+            return 1200;
         default:
             return 2200;
     }
