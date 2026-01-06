@@ -121,9 +121,10 @@ export class MovingHeadController {
         }
 
         // Determine if we should move (never faster than hold time)
+        const allowTimeOnlyMove = mode === 'easy' || mode === 'rave';
         const shouldMove =
             timeSinceLastMove > timeTriggerMs &&
-            (mode === 'easy' || beatDetected);
+            (allowTimeOnlyMove || beatDetected);
 
         if (shouldMove && timeSinceLastMove > MIN_MOVE_INTERVAL_MS) {
             state.lastMoveTime = now;

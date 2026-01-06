@@ -78,7 +78,7 @@ export class LightShowService {
     private readonly verboseLogging = process.env.NODE_SHOW_LIGHT_DEBUG === '1';
     private readonly clampLogging = process.env.NODE_SHOW_DMX_CLAMP_DEBUG === '1';
     private readonly channelDebug = process.env.NODE_SHOW_DMX_CHANNEL_DEBUG === '1';
-    private readonly raveStrobeCooldownMs = 250;
+    private readonly raveStrobeCooldownMs = 150;
     private currentSongConfig: SongConfig | null = null;
     private lastBeatTime = 0;
     private previousTempo = 0;
@@ -135,6 +135,9 @@ export class LightShowService {
     private beatRandomExpiry = 0;
     private lastBeatChangeTime = 0;
     private lastRaveStrobeTime = 0;
+    private raveChaseOrder: string[] = [];
+    private raveChaseIndex = 0;
+    private raveChaseSignature = '';
     private readonly beatChangeMinInterval = 300; // Minimum 300ms between beat state changes
 
     // Palette transition smoothing to prevent color flashes
@@ -242,6 +245,57 @@ export class LightShowService {
             if (!this.lightSides[lightId]) {
                 this.lightSides[lightId] = 'center';
             }
+        }
+    }
+
+    private updateRaveChaseOrder(lightsConfig: any): void {
+        const lightIds = Object.keys(lightsConfig?.lights ?? {});
+        const signature = lightIds.join('|');
+        if (signature === this.raveChaseSignature) {
+            return;
+        }
+
+        this.raveChaseSignature = signature;
+        if (lightIds.length === 0) {
+            this.raveChaseOrder = [];
+            this.raveChaseIndex = 0;
+            return;
+        }
+
+        const movingHeads: string[] = [];
+        const pars: string[] = [];
+        const washes: string[] = [];
+        const others: string[] = [];
+
+        for (const lightId of lightIds) {
+            const light = lightsConfig.lights[lightId];
+            if (!light) continue;
+            if (light.type === 'MovingHead') {
+                movingHeads.push(lightId);
+                continue;
+            }
+            if (light.type === 'Wash') {
+                washes.push(lightId);
+                continue;
+            }
+            if (light.type === 'Par' || light.name.toLowerCase().includes('par')) {
+                pars.push(lightId);
+                continue;
+            }
+            others.push(lightId);
+        }
+
+        const order: string[] = [];
+        if (movingHeads[0]) order.push(movingHeads[0]);
+        if (pars[0]) order.push(pars[0]);
+        if (washes.length > 0) order.push(...washes);
+        if (pars.length > 1) order.push(...pars.slice(1));
+        if (movingHeads.length > 1) order.push(...movingHeads.slice(1));
+        if (others.length > 0) order.push(...others);
+
+        this.raveChaseOrder = order.length > 0 ? order : lightIds;
+        if (this.raveChaseIndex >= this.raveChaseOrder.length) {
+            this.raveChaseIndex = 0;
         }
     }
 
@@ -745,7 +799,7 @@ export class LightShowService {
                 ? 0
                 : clamp01((this.currentSongConfig?.random_color_percentage ?? 0) / 100);
             if (normalizedMode === 'rave') {
-                randomStrength = Math.max(randomStrength, 0.2);
+                randomStrength = Math.max(randomStrength, 0.35);
             }
             if (randomStrength === 0 && Object.keys(this.beatRandomOverrides).length > 0) {
                 this.beatRandomOverrides = {};
@@ -822,6 +876,14 @@ export class LightShowService {
                 normalizedMode === 'rave' &&
                 beatRisingEdge &&
                 now - this.lastRaveStrobeTime > this.raveStrobeCooldownMs;
+            let raveChaseTargetId: string | null = null;
+            if (raveStrobeActive) {
+                this.updateRaveChaseOrder(lightsConfig);
+                if (this.raveChaseOrder.length > 0) {
+                    raveChaseTargetId = this.raveChaseOrder[this.raveChaseIndex];
+                    this.raveChaseIndex = (this.raveChaseIndex + 1) % this.raveChaseOrder.length;
+                }
+            }
 
             lightIds.forEach((lightId, index) => {
                 const light = lightsConfig.lights[lightId];
@@ -1064,7 +1126,8 @@ export class LightShowService {
                     }
                 }
 
-                if (raveStrobeActive && !light.channels.strobe) {
+                const raveStrobeForLight = raveStrobeActive && lightId === raveChaseTargetId;
+                if (raveStrobeForLight && !light.channels.strobe) {
                     dimmerVal = Math.min(dimmerCap, Math.round(dimmerVal * 1.25));
                 }
 
@@ -1171,8 +1234,8 @@ export class LightShowService {
                     }
                 }
 
-                if (raveStrobeActive && light.channels.strobe !== undefined) {
-                    allChannels[light.channels.strobe] = 80;
+                if (raveStrobeForLight && light.channels.strobe !== undefined) {
+                    allChannels[light.channels.strobe] = 160;
                 }
             });
 

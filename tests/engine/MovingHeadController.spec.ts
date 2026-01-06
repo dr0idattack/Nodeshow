@@ -101,6 +101,14 @@ describe('MovingHeadController', () => {
             expect(samePos.pan).toBe(initialPos.pan);
         });
 
+        it('moves on time in rave mode without beat', () => {
+            const initialPos = controller.getState('moving1', 'rave', false, 0);
+
+            const newPos = controller.getState('moving1', 'rave', false, 10000);
+
+            expect(newPos.pan).not.toBe(initialPos.pan);
+        });
+
         it('applies siren effect when active', () => {
             const sirenEffect = { event: 'siren' as const, rateMs: 200 };
 

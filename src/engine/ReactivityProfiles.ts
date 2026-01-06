@@ -96,7 +96,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         mhBeatsPerMove: 4,
         mhMoveRange: 1.0,
         colorChangeFrequency: 1,
-        randomColorChance: 0.5,
+        randomColorChance: 0.7,
     },
 };
 
@@ -261,7 +261,7 @@ export function getMovingHeadHoldMs(mode: ReactivityMode): number {
         case 'very_reactive':
             return 2000;
         case 'rave':
-            return 1200;
+            return 800;
         default:
             return 2200;
     }
