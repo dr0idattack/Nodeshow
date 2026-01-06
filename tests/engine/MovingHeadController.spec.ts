@@ -76,11 +76,11 @@ describe('MovingHeadController', () => {
         it('moves on beat in non-easy modes', () => {
             const initialPos = controller.getState('moving1', 'medium', false, 0);
 
-            // Wait past minimum move interval and trigger beat
-            const newPos = controller.getState('moving1', 'medium', true, 2000);
+            const samePos = controller.getState('moving1', 'medium', true, 2000);
+            expect(samePos.pan).toBe(initialPos.pan);
 
-            // Position may or may not change based on timing
-            expect(newPos).toBeDefined();
+            const newPos = controller.getState('moving1', 'medium', true, 10000);
+            expect(newPos.pan).not.toBe(initialPos.pan);
         });
 
         it('moves only on time in easy mode', () => {
@@ -91,6 +91,14 @@ describe('MovingHeadController', () => {
 
             // In easy mode, beat alone shouldn't trigger if time hasn't passed
             expect(samePos).toBeDefined();
+        });
+
+        it('does not move without beat in medium mode', () => {
+            const initialPos = controller.getState('moving1', 'medium', false, 0);
+
+            const samePos = controller.getState('moving1', 'medium', false, 10000);
+
+            expect(samePos.pan).toBe(initialPos.pan);
         });
 
         it('applies siren effect when active', () => {
@@ -227,7 +235,7 @@ describe('MovingHeadController', () => {
             const head2Pos2 = controller.getState('moving2', 'medium', true, 2000);
 
             // Initial positions should be different (different phases)
-            expect(head1Pos1.pan).not.toBe(head2Pos1.pan);
+            expect(head1Pos1.tilt).not.toBe(head2Pos1.tilt);
         });
 
         it('handles many rapid calls without error', () => {
