@@ -1,7 +1,23 @@
 import { AudioEvent, AudioEventType } from '../audio/AudioEventDetector';
 import { DMXController } from '../dmx/DMXController';
 import { DMXEngine } from '../dmx/DMXEngine';
-import { ColorEngine } from '../engine/ColorEngine';
+import {
+    ColorRGB,
+    SongPalette,
+    clamp01,
+    colorDistance,
+    easeOutCubic,
+    getColorFromName,
+    hslToRgb,
+    mixColors,
+    palettesEqual,
+    varyColorPerLight,
+    weightedColorMix,
+} from '../engine/ColorManager';
+import { EventEffectManager } from '../engine/EventEffectManager';
+import { MovingHeadController, MovingHeadPattern } from '../engine/MovingHeadController';
+import { LightGroupName, PatternEngine } from '../engine/PatternEngine';
+import { ReactivityMode, ReactivityProfile, getReactivityProfile, normalizeReactivityMode } from '../engine/ReactivityProfiles';
 
 interface MusicData {
     tempo: number;
@@ -20,41 +36,6 @@ interface SongConfig {
     random_color_percentage?: number;
     intensity?: number;
     reactivity_mode?: 'easy' | 'medium' | 'very_reactive' | 'rave';
-}
-
-interface ColorRGB {
-    r: number;
-    g: number;
-    b: number;
-}
-
-interface SongPalette {
-    primaryName: string;
-    secondaryName: string;
-    primary: ColorRGB;
-    secondary: ColorRGB;
-}
-
-interface ReactivityProfile {
-    intensityBoost: number;
-    intensitySmoothing: number;
-    beatGain: number;
-    washBaseSwing: number;
-    washMotion: number;
-    washBeatImpact: number;
-    washBlendResponse: number;
-    parMotion: number;
-    parBeatImpact: number;
-    parBlendResponse: number;
-    accentProbabilityBase: number;
-    accentProbabilityBeat: number;
-    accentStrengthBase: number;
-    accentStrengthGain: number;
-    accentDecay: number;
-    washAccentMixMax: number;
-    parAccentMixMax: number;
-    accentMixInit: number;
-    channelSmoothingMultiplier: number;
 }
 
 interface VisualizationSnapshot {
@@ -76,52 +57,13 @@ interface VisualizationSnapshot {
     generatedAt: number;
 }
 
-type ReactivityMode = 'easy' | 'medium' | 'very_reactive' | 'rave';
-type LightGroupName = 'wash' | 'par' | 'movingHead' | 'accent';
-type PatternName = 'primary' | 'secondary' | 'random' | 'accent' | 'off';
-
-interface EventEffect {
-    event: AudioEventType;
-    priority: number;
-    until: number;
-    applyTo: LightGroupName | 'all';
-    mode: 'replace' | 'overlay';
-    intensity: number;
-    color: ColorRGB;
-    altColor?: ColorRGB;
-    rateMs?: number;
-}
-
-interface EventResponse {
-    priority: number;
-    durationMs: number;
-    cooldownMs: number;
-    applyTo: LightGroupName | 'all';
-    mode: 'replace' | 'overlay';
-    intensity: number;
-    color: ColorRGB;
-    altColor?: ColorRGB;
-    rateMs?: number;
-}
-
-interface GroupPatternState {
-    cycleIndex: number;
-    activePattern: PatternName;
-    isOn: boolean;
-    targetColor: ColorRGB;
-    beatsSinceChange: number;
-    lastChangeTime: number;
-    minOnHoldUntil: number;
-    offUntilTime: number;
-    offUntilBeat: number;
-    nextEligibleChangeTime: number;
-    sequence: Array<PatternName>;
-}
 
 export class LightShowService {
     private dmxController: DMXController;
     private dmxEngine: DMXEngine;
-    private colorEngine: ColorEngine;
+    private patternEngine: PatternEngine;
+    private movingHeadController: MovingHeadController;
+    private eventEffectManager: EventEffectManager;
     private intervalId: NodeJS.Timeout | null = null;
     private currentAudioData: MusicData | null = null;
     private previousChannelValues: { [key: number]: number } = {};
@@ -177,16 +119,10 @@ export class LightShowService {
             color: ColorRGB;
         };
     } = {};
-    private readonly minGroupOnDurationMs = 2000; // Minimum 2 seconds on-time
-    private groupPatternStates: Partial<Record<LightGroupName, GroupPatternState>> = {};
-    private globalBeatCounter = 0;
     private activePalette: SongPalette | null = null;
     private currentReactivityMode: ReactivityMode = 'medium';
     private beatEnvelopeValue = 1;
     private beatEnvelopeLastUpdate = 0;
-    private lastAudioEvents: AudioEvent[] = [];
-    private activeEventEffects: EventEffect[] = [];
-    private eventCooldowns: Partial<Record<AudioEventType, number>> = {};
 
     // Beat-alternating pattern state
     private beatAlternateState = 0; // 0 or 1 for alternating beat pattern
@@ -205,29 +141,8 @@ export class LightShowService {
     private readonly paletteTransitionDurationMs = 2200; // Extended to 2.2s for gentler crossfade
     private previousPalette: SongPalette | null = null;
 
-    // Moving head control
-    // Note: pattern and speed are legacy settings, kept for API compatibility
-    private movingHeadPattern: 'sweep' | 'circle' | 'bounce' | 'figure8' | 'random' | 'strobe_pos' | 'center' = 'sweep';
-    private movingHeadSpeed: number = 1.0;
-    private movingHeadDimmerLevel: number = 0.5;
+    // Moving head control (delegated to MovingHeadController)
     private debugFrameCount: number = 0;
-
-    // Per-light moving head state for independent movement patterns
-    private movingHeadStates: {
-        [lightId: string]: {
-            targetPan: number;
-            targetTilt: number;
-            lastMoveTime: number;
-            phase: number;
-        };
-    } = {};
-
-    // Sync mode configuration
-    private static readonly SYNC_TOGGLE_MIN_MS = 15000;
-    private static readonly SYNC_TOGGLE_VARIANCE_MS = 10000;
-    private static readonly MIN_MOVE_INTERVAL_MS = 1000;
-    private movingHeadSyncMode: boolean = false;
-    private nextSyncToggleTime: number = 0;
 
     // Pulse and envelope shaping
     private frequencyEnvelope = { bass: 0, mid: 0, treble: 0, overall: 0 };
@@ -249,128 +164,21 @@ export class LightShowService {
     private isInSilenceMode = false;
 
     // ========== BEAT-SYNCED 4-STEP ALTERNATING PATTERN SYSTEM ==========
-    // Pattern step: 0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON
-    private patternStep = 0;
-    private patternBeatAccumulator = 0; // Counts beats until next step advance
-    private lastPatternBeatTime = 0;
-    private patternColorIndex = 0; // For alternating primary/secondary
-    private currentPatternColor: ColorRGB = { r: 1, g: 0, b: 0 };
-    // Mode-specific configuration following the spec
-    // Timing is in BEATS - at 120 BPM, 4 beats = 2 seconds, 8 beats = 4 seconds
-    private readonly modeConfig: Record<ReactivityMode, {
-        beatsPerStep: number;       // How many beats before pattern advances one step
-        washOnDim: number;
-        washOffDimFloor: number;
-        parOnDim: number;
-        parOffDimFloor: number;
-        mhBaseDim: number;
-        mhBeatsPerMove: number;     // How many beats between moving head position changes
-        mhMoveRange: number;
-        colorChangeFrequency: number; // Steps between color changes
-        randomColorChance: number;    // 0-1 chance to use random color
-    }> = {
-        easy: {
-            // Calm - washes always on, pars alternate, more reactive
-            beatsPerStep: 4,        // Faster stepping (was 8)
-            washOnDim: 1.0,         // Washes always full on
-            washOffDimFloor: 1.0,   // Washes never dim
-            parOnDim: 1.0,
-            parOffDimFloor: 0.0,    // PARs can go fully off
-            mhBaseDim: 1.0,
-            mhBeatsPerMove: 14,     // Moving heads move less (was 8)
-            mhMoveRange: 1.0,
-            colorChangeFrequency: 2, // Color changes more often (was 4)
-            randomColorChance: 0.05,
-        },
-        medium: {
-            // Medium - washes always on, pars alternate faster
-            beatsPerStep: 2,        // Faster stepping (was 4)
-            washOnDim: 1.0,
-            washOffDimFloor: 1.0,   // Washes never dim
-            parOnDim: 1.0,
-            parOffDimFloor: 0.0,
-            mhBaseDim: 1.0,
-            mhBeatsPerMove: 10,     // Moving heads move less (was 4)
-            mhMoveRange: 1.0,
-            colorChangeFrequency: 1, // Color changes every step (was 2)
-            randomColorChance: 0.10,
-        },
-        very_reactive: {
-            // High - washes always on, pars alternate rapidly
-            beatsPerStep: 1,        // Fastest stepping (was 2)
-            washOnDim: 1.0,
-            washOffDimFloor: 1.0,   // Washes never dim
-            parOnDim: 1.0,
-            parOffDimFloor: 0.0,
-            mhBaseDim: 1.0,
-            mhBeatsPerMove: 4,      // Moving heads move less (was 2)
-            mhMoveRange: 1.0,
-            colorChangeFrequency: 1, // Color changes every step (was 2)
-            randomColorChance: 0.18,
-        },
-        rave: {
-            // Rave - washes always on, pars strobe on/off
-            beatsPerStep: 1,
-            washOnDim: 1.0,
-            washOffDimFloor: 1.0,   // Washes never dim
-            parOnDim: 1.0,
-            parOffDimFloor: 0.0,
-            mhBaseDim: 1.0,
-            mhBeatsPerMove: 4,      // Moving heads move less (was 1)
-            mhMoveRange: 1.0,
-            colorChangeFrequency: 1,
-            randomColorChance: 0.25,
-        },
-    };
-
-    // Moving head position sequences
-    private static readonly SYNC_MODE_POSITIONS = {
-        pan: [0, 64, 127, 64, 0, 96, 32, 96],
-        tilt: [100, 120, 100, 110, 100, 115, 105, 115],
-    };
-    private static readonly HEAD1_POSITIONS = {
-        pan: [0, 32, 64, 96, 127, 96, 64, 32],
-        tilt: [100, 110, 120, 110, 100, 110, 120, 110],
-    };
-    private static readonly HEAD2_POSITIONS = {
-        pan: [127, 100, 64, 32, 0, 32, 64, 100],
-        tilt: [130, 115, 105, 115, 130, 115, 105, 115],
-    };
 
     constructor() {
         this.dmxController = new DMXController();
         this.dmxEngine = new DMXEngine(this.dmxController);
-        this.colorEngine = new ColorEngine();
-    }
-
-    private getColorFromName(colorName: string): ColorRGB {
-        const colorMap: { [key: string]: ColorRGB } = {
-            red: { r: 1, g: 0, b: 0 },
-            orange: { r: 1, g: 0.5, b: 0 },
-            amber: { r: 1, g: 0.7, b: 0.2 },
-            yellow: { r: 1, g: 1, b: 0 },
-            gold: { r: 1, g: 0.85, b: 0.2 },
-            green: { r: 0, g: 1, b: 0 },
-            lime: { r: 0.7, g: 1, b: 0.2 },
-            teal: { r: 0, g: 0.7, b: 0.7 },
-            blue: { r: 0, g: 0, b: 1 },
-            cyan: { r: 0, g: 1, b: 1 },
-            aqua: { r: 0.2, g: 0.9, b: 1 },
-            purple: { r: 0.8, g: 0, b: 1 },
-            violet: { r: 0.7, g: 0.2, b: 1 },
-            magenta: { r: 1, g: 0, b: 1 },
-            pink: { r: 1, g: 0, b: 0.8 },
-            white: { r: 1, g: 1, b: 1 },
-        };
-        return colorMap[colorName.toLowerCase()] || { r: 1, g: 1, b: 1 };
+        this.patternEngine = new PatternEngine(this.verboseLogging);
+        this.movingHeadController = new MovingHeadController(this.verboseLogging);
+        this.eventEffectManager = new EventEffectManager();
     }
 
     private resolveSongPalette(): SongPalette {
         const defaultPalette: SongPalette = {
             primaryName: 'red',
             secondaryName: 'blue',
-            primary: this.getColorFromName('red'),
-            secondary: this.getColorFromName('blue'),
+            primary: getColorFromName('red'),
+            secondary: getColorFromName('blue'),
         };
 
         if (!this.currentSongConfig) {
@@ -387,75 +195,9 @@ export class LightShowService {
         return {
             primaryName,
             secondaryName,
-            primary: this.getColorFromName(primaryName),
-            secondary: this.getColorFromName(secondaryName),
+            primary: getColorFromName(primaryName),
+            secondary: getColorFromName(secondaryName),
         };
-    }
-
-    private pickAccentColor(palette: SongPalette): ColorRGB {
-        const exclusions = new Set([palette.primaryName, palette.secondaryName]);
-        const accentCandidates = ['amber', 'gold', 'lime', 'teal', 'cyan', 'magenta', 'violet', 'aqua'];
-        const available = accentCandidates.filter((name) => !exclusions.has(name));
-        const choice =
-            available.length > 0 ? available[Math.floor(Math.random() * available.length)] : palette.secondaryName;
-        return this.getColorFromName(choice);
-    }
-
-    private mixColors(base: ColorRGB, blend: ColorRGB, ratio: number): ColorRGB {
-        const clampedRatio = this.clamp01(ratio);
-        return {
-            r: this.clamp01(base.r * (1 - clampedRatio) + blend.r * clampedRatio),
-            g: this.clamp01(base.g * (1 - clampedRatio) + blend.g * clampedRatio),
-            b: this.clamp01(base.b * (1 - clampedRatio) + blend.b * clampedRatio),
-        };
-    }
-
-    private weightedColorMix(choices: Array<{ color: ColorRGB; weight: number }>, fallback: ColorRGB): ColorRGB {
-        // CRITICAL: Validate all input colors to prevent invalid flash colors
-        for (const choice of choices) {
-            const c = choice.color;
-            if (!Number.isFinite(c.r) || !Number.isFinite(c.g) || !Number.isFinite(c.b)) {
-                console.error('LightShowService: Invalid color in weightedColorMix:', choice);
-                return fallback;  // Safe fallback if any color is invalid
-            }
-        }
-
-        let totalWeight = 0;
-        for (const choice of choices) {
-            totalWeight += Math.max(0, choice.weight);
-        }
-
-        if (totalWeight <= 0 || !Number.isFinite(totalWeight)) {
-            return fallback;
-        }
-
-        let r = 0;
-        let g = 0;
-        let b = 0;
-
-        for (const choice of choices) {
-            const weight = Math.max(0, choice.weight) / totalWeight;
-            r += choice.color.r * weight;
-            g += choice.color.g * weight;
-            b += choice.color.b * weight;
-        }
-
-        const result = { r: this.clamp01(r), g: this.clamp01(g), b: this.clamp01(b) };
-
-        // Final validation
-        if (!Number.isFinite(result.r) || !Number.isFinite(result.g) || !Number.isFinite(result.b)) {
-            console.error('LightShowService: Invalid result from weightedColorMix:', result, 'inputs:', choices);
-            return fallback;
-        }
-
-        return result;
-    }
-
-    private colorDistance(a: ColorRGB, b: ColorRGB): number {
-        const dr = a.r - b.r;
-        const dg = a.g - b.g;
-        const db = a.b - b.b;
-        return Math.sqrt(dr * dr + dg * dg + db * db);
     }
 
     private ensureLightSides(lightsConfig: any): void {
@@ -526,15 +268,15 @@ export class LightShowService {
         lightId: string;  // Added to track per-light random weight smoothing
     }): ColorRGB {
         const { palette, cycleIndex, randomColor, randomStrength, group, lightId } = params;
-        let effectiveBlend = this.clamp01(params.blendValue);
+        let effectiveBlend = clamp01(params.blendValue);
 
         // Alternate emphasis between primary and secondary across cycle phases
         if (cycleIndex === 1) {
             effectiveBlend = 1 - effectiveBlend;
         }
 
-        let primaryWeight = this.clamp01(1 - effectiveBlend);
-        let secondaryWeight = this.clamp01(effectiveBlend);
+        let primaryWeight = clamp01(1 - effectiveBlend);
+        let secondaryWeight = clamp01(effectiveBlend);
 
         const cycleBias = cycleIndex === 0 ? 0.25 : cycleIndex === 1 ? -0.25 : 0;
         primaryWeight = Math.max(0, primaryWeight + cycleBias);
@@ -545,14 +287,14 @@ export class LightShowService {
             // Encourage random colors more strongly during the random phase, scaled per fixture group
             const groupMultiplier = group === 'wash' ? 0.6 : group === 'par' ? 0.8 : group === 'movingHead' ? 0.5 : 0.4;
             const cycleMultiplier = cycleIndex === 2 ? 1.25 : 0.6;
-            randomWeight = this.clamp01(randomStrength * groupMultiplier * cycleMultiplier);
+            randomWeight = clamp01(randomStrength * groupMultiplier * cycleMultiplier);
 
-            const reduction = this.clamp01(randomWeight * 0.65);
+            const reduction = clamp01(randomWeight * 0.65);
             primaryWeight *= 1 - reduction;
             secondaryWeight *= 1 - reduction;
         }
 
-        const newColor = this.weightedColorMix(
+        const newColor = weightedColorMix(
             [
                 { color: palette.primary, weight: primaryWeight },
                 { color: palette.secondary, weight: secondaryWeight },
@@ -564,13 +306,13 @@ export class LightShowService {
         // Apply smooth palette transition to prevent flashing when color cycle changes
         if (this.paletteTransitionActive && this.previousPalette) {
             const transitionElapsed = Date.now() - this.paletteTransitionStartTime;
-            const transitionProgress = this.clamp01(transitionElapsed / this.paletteTransitionDurationMs);
+            const transitionProgress = clamp01(transitionElapsed / this.paletteTransitionDurationMs);
 
             // Smooth easing curve for natural transition
-            const easedProgress = this.easeOutCubic(transitionProgress);
+            const easedProgress = easeOutCubic(transitionProgress);
 
             // Calculate color from old palette
-            const oldColor = this.weightedColorMix(
+            const oldColor = weightedColorMix(
                 [
                     { color: this.previousPalette.primary, weight: primaryWeight },
                     { color: this.previousPalette.secondary, weight: secondaryWeight },
@@ -580,7 +322,7 @@ export class LightShowService {
             );
 
             // Blend old -> new palette over transition duration
-            return this.mixColors(oldColor, newColor, easedProgress);
+            return mixColors(oldColor, newColor, easedProgress);
         }
 
         return newColor;
@@ -594,7 +336,7 @@ export class LightShowService {
         const fallFactor = Math.min(1, deltaSeconds / Math.max(0.04, this.envelopeFallSeconds));
 
         const smooth = (current: number, target: number): number => {
-            const clampedTarget = this.clamp01(target);
+            const clampedTarget = clamp01(target);
             if (clampedTarget > current) {
                 return current + (clampedTarget - current) * riseFactor;
             }
@@ -619,7 +361,7 @@ export class LightShowService {
             this.beatPulseStrength *= decay;
         }
 
-        this.beatPulseStrength = this.clamp01(this.beatPulseStrength);
+        this.beatPulseStrength = clamp01(this.beatPulseStrength);
         return this.beatPulseStrength;
     }
 
@@ -641,7 +383,7 @@ export class LightShowService {
         smoothing: number,
     ): ColorRGB {
         const previous = store[lightId] || target;
-        const factor = this.clamp01(smoothing);
+        const factor = clamp01(smoothing);
         const smoothed = {
             r: previous.r + (target.r - previous.r) * factor,
             g: previous.g + (target.g - previous.g) * factor,
@@ -651,59 +393,6 @@ export class LightShowService {
         return smoothed;
     }
 
-    private clamp01(value: number): number {
-        if (Number.isNaN(value)) {
-            return 0;
-        }
-        return Math.max(0, Math.min(1, value));
-    }
-
-    private hslToRgb(h: number, s: number, l: number): ColorRGB {
-        h = h / 360;
-        s = s / 100;
-        l = l / 100;
-
-        const c = (1 - Math.abs(2 * l - 1)) * s;
-        const x = c * (1 - Math.abs(((h * 6) % 2) - 1));
-        const m = l - c / 2;
-
-        let r = 0,
-            g = 0,
-            b = 0;
-
-        if (0 <= h && h < 1 / 6) {
-            r = c;
-            g = x;
-            b = 0;
-        } else if (1 / 6 <= h && h < 1 / 3) {
-            r = x;
-            g = c;
-            b = 0;
-        } else if (1 / 3 <= h && h < 1 / 2) {
-            r = 0;
-            g = c;
-            b = x;
-        } else if (1 / 2 <= h && h < 2 / 3) {
-            r = 0;
-            g = x;
-            b = c;
-        } else if (2 / 3 <= h && h < 5 / 6) {
-            r = x;
-            g = 0;
-            b = c;
-        } else if (5 / 6 <= h && h < 1) {
-            r = c;
-            g = 0;
-            b = x;
-        }
-
-        return {
-            r: r + m,
-            g: g + m,
-            b: b + m,
-        };
-    }
-
     private getBeatIntervalMs(tempo: number): number {
         if (!tempo || tempo <= 0) {
             return 500;
@@ -711,79 +400,7 @@ export class LightShowService {
         return 60000 / tempo;
     }
 
-    /**
-     * Adds per-light color variation based on side and random factor.
-     * Left-side lights shift toward secondary, right-side toward primary.
-     * Random factor adds hue/saturation variance.
-     */
-    private varyColorPerLight(
-        baseColor: ColorRGB,
-        palette: SongPalette,
-        lightId: string,
-        side: 'left' | 'right' | 'center',
-        randomFactor: number,
-        now: number,
-    ): ColorRGB {
-        // No variation if random factor is 0
-        if (randomFactor <= 0) {
-            return baseColor;
-        }
-
-        // Use a stable per-light seed that changes slowly over time
-        const lightSeed = this.hashLightId(lightId);
-        const timeSeed = Math.floor(now / 8000); // Change every 8 seconds
-        const seed = lightSeed + timeSeed;
-
-        // Variation amount based on random factor (0-100 becomes 0-0.4 max variation)
-        const variationStrength = (randomFactor / 100) * 0.4;
-
-        // Per-light random values (deterministic based on seed)
-        const hueShift = (this.seededRandom(seed) - 0.5) * variationStrength;
-        const satShift = (this.seededRandom(seed + 1) - 0.5) * variationStrength * 0.5;
-
-        // Side-based bias: left lights lean toward secondary, right toward primary
-        let sideBias = 0;
-        if (side === 'left') {
-            sideBias = variationStrength * 0.3; // Shift toward secondary
-        } else if (side === 'right') {
-            sideBias = -variationStrength * 0.3; // Shift toward primary
-        }
-
-        // Blend base color with palette colors based on side
-        const paletteBlend = this.clamp01(0.5 + sideBias + hueShift);
-        const blendColor = this.mixColors(palette.primary, palette.secondary, paletteBlend);
-
-        // Mix the base color with the varied blend
-        const mixAmount = variationStrength * 0.6;
-        const paletteVaried = this.mixColors(baseColor, blendColor, mixAmount);
-
-        // Optional random hue injection to avoid sticking to primary/secondary hues
-        const randomChance = this.clamp01(randomFactor / 100);
-        if (this.seededRandom(seed + 2) < randomChance) {
-            const randomHue = this.seededRandom(seed + 3) * 360;
-            const randomSat = 55 + this.seededRandom(seed + 4) * 40;
-            const randomLight = 40 + this.seededRandom(seed + 5) * 25;
-            const randomColor = this.hslToRgb(randomHue, randomSat, randomLight);
-            const randomMix = this.clamp01(0.35 + randomChance * 0.45);
-            return this.mixColors(paletteVaried, randomColor, randomMix);
-        }
-
-        return paletteVaried;
-    }
-
-    private hashLightId(lightId: string): number {
-        let hash = 0;
-        for (let i = 0; i < lightId.length; i++) {
-            hash = ((hash << 5) - hash) + lightId.charCodeAt(i);
-            hash = hash & hash; // Convert to 32bit integer
-        }
-        return Math.abs(hash);
-    }
-
-    private seededRandom(seed: number): number {
-        const x = Math.sin(seed) * 10000;
-        return x - Math.floor(x);
-    }
+    // Per-light color variation is handled by ColorManager.varyColorPerLight.
 
     private computeBeatEnvelope(
         now: number,
@@ -797,7 +414,7 @@ export class LightShowService {
         this.beatEnvelopeLastUpdate = now;
 
         if (beatDetected) {
-            const target = 1 + this.clamp01(beatGain);
+            const target = 1 + clamp01(beatGain);
             this.beatEnvelopeValue = Math.max(target, this.beatEnvelopeValue * 0.6 + target * 0.4);
         } else {
             const decaySeconds = Math.max(0.25, (60 / Math.max(tempo, 40)) * 0.7);
@@ -860,7 +477,7 @@ export class LightShowService {
             return null;
         }
 
-        const probability = this.clamp01(randomPercentage / 100);
+        const probability = clamp01(randomPercentage / 100);
         if (Math.random() > probability) {
             this.beatRandomOverrides[lightId] = null;
             return null;
@@ -869,7 +486,7 @@ export class LightShowService {
         const randomHue = Math.random() * 360;
         const randomSat = isEasyMode ? 70 + Math.random() * 20 : 75 + Math.random() * 20;
         const randomLight = isEasyMode ? 50 + Math.random() * 15 : 45 + Math.random() * 20;
-        const color = this.hslToRgb(randomHue, randomSat, randomLight);
+        const color = hslToRgb(randomHue, randomSat, randomLight);
 
         this.beatRandomOverrides[lightId] = color;
         return color;
@@ -892,9 +509,9 @@ export class LightShowService {
             return 0;
         }
 
-        const fade = 1 - this.clamp01(elapsed / duration);
+        const fade = 1 - clamp01(elapsed / duration);
         const beatLift = Math.max(0, beatEnvelope - 1);
-        const targetMix = this.clamp01(this.accentStrength * fade * (0.5 + beatLift * 0.6));
+        const targetMix = clamp01(this.accentStrength * fade * (0.5 + beatLift * 0.6));
         // Light smoothing for accent transitions
         const smoothFactor = 0.4;
         const newMix = this.smoothedAccentMix * profile.accentDecay + targetMix * (1 - profile.accentDecay);
@@ -927,7 +544,7 @@ export class LightShowService {
         const baseOffset = Math.sin(index * 0.7) * profile.washBaseSwing;
         const tempoSweep = Math.sin(phase * Math.PI * 2) * profile.washMotion;
         const beatResponse = Math.min(beatLift * profile.washBeatImpact, 0.15); // Cap beat response
-        const target = this.clamp01(0.5 + baseOffset + tempoSweep + beatResponse);
+        const target = clamp01(0.5 + baseOffset + tempoSweep + beatResponse);
 
         if (this.washColorBlend[lightId] === undefined) {
             this.washColorBlend[lightId] = target;
@@ -935,7 +552,7 @@ export class LightShowService {
 
         const previous = this.washColorBlend[lightId];
         const smoothed = previous + (target - previous) * profile.washBlendResponse;
-        this.washColorBlend[lightId] = this.clamp01(smoothed);
+        this.washColorBlend[lightId] = clamp01(smoothed);
         return this.washColorBlend[lightId];
     }
 
@@ -956,495 +573,11 @@ export class LightShowService {
         const beatPhase = ((now - this.lastBeatTime) / interval) % 1;
         const tempoDrift = Math.cos((beatPhase + index * 0.15) * Math.PI * 2) * profile.parMotion;
         const beatResponse = Math.min(beatLift * profile.parBeatImpact, 0.2); // Cap beat response
-        const target = this.clamp01(0.5 + tonalBias + tempoDrift + beatResponse);
+        const target = clamp01(0.5 + tonalBias + tempoDrift + beatResponse);
         const previous = this.parColorBlend[lightId] ?? target;
         const smoothed = previous + (target - previous) * profile.parBlendResponse;
-        this.parColorBlend[lightId] = this.clamp01(smoothed);
+        this.parColorBlend[lightId] = clamp01(smoothed);
         return this.parColorBlend[lightId];
-    }
-
-    // ========== 4-STEP BEAT PATTERN METHODS ==========
-
-    /**
-     * Advances the 4-step alternation pattern on beat.
-     * Pattern: 0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON
-     */
-    private advancePatternOnBeat(
-        now: number,
-        beatDetected: boolean,
-        mode: ReactivityMode,
-        bpm: number,
-        palette: SongPalette,
-    ): void {
-        if (!beatDetected) return;
-
-        const config = this.modeConfig[mode];
-        this.patternBeatAccumulator++;
-
-        // Check if we should advance the pattern step
-        if (this.patternBeatAccumulator >= config.beatsPerStep) {
-            this.patternBeatAccumulator = 0;
-            this.patternStep = (this.patternStep + 1) % 4;
-
-            if (this.verboseLogging) {
-                const stepNames = ['BOTH ON', 'LEFT off/RIGHT on', 'BOTH ON', 'RIGHT off/LEFT on'];
-                console.log(`[PATTERN] Step ${this.patternStep}: ${stepNames[this.patternStep]}`);
-            }
-
-            // Check if we should change color on this step
-            if (this.patternStep % config.colorChangeFrequency === 0) {
-                this.currentPatternColor = this.selectPatternColor(palette, config.randomColorChance);
-                this.patternColorIndex++;
-            }
-        }
-
-        // BPM adaptive adjustment (spec: half-time for slow, double-time for fast in rave)
-        // This modifies behavior but doesn't change beatsPerStep directly
-        this.lastPatternBeatTime = now;
-    }
-
-    /**
-     * Selects the color for the current pattern cycle.
-     * Alternates primary/secondary with random accent chance.
-     */
-    private selectPatternColor(palette: SongPalette, randomChance: number): ColorRGB {
-        // Roll for random accent
-        if (Math.random() < randomChance) {
-            return this.pickAccentColor(palette);
-        }
-
-        // Alternate between primary and secondary
-        if (this.patternColorIndex % 2 === 0) {
-            return palette.primary;
-        } else {
-            return palette.secondary;
-        }
-    }
-
-    /**
-     * Returns the dimmer level for a fixture based on the 4-step pattern.
-     * @param side 'left', 'right', or 'center' fixture
-     * @param fixtureType 'wash' or 'par'
-     * @param mode current reactivity mode
-     */
-    private getFixtureDimLevel(
-        side: 'left' | 'right' | 'center',
-        fixtureType: 'wash' | 'par',
-        mode: ReactivityMode,
-    ): number {
-        const config = this.modeConfig[mode];
-        const isWash = fixtureType === 'wash';
-        const onDim = isWash ? config.washOnDim : config.parOnDim;
-        const offFloor = isWash ? config.washOffDimFloor : config.parOffDimFloor;
-
-        // Center fixtures always stay on
-        if (side === 'center') {
-            return onDim;
-        }
-
-        // Pattern step determines which fixtures are ON/OFF
-        // 0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON
-        switch (this.patternStep) {
-            case 0: // Both ON
-            case 2:
-                return onDim;
-            case 1: // Left OFF, Right ON
-                return side === 'left' ? offFloor : onDim;
-            case 3: // Right OFF, Left ON
-                return side === 'right' ? offFloor : onDim;
-            default:
-                return onDim;
-        }
-    }
-
-    /**
-     * Gets the moving head target position and dimmer.
-     * Moving heads stay mostly on with beat-synced movement.
-     */
-    private getMovingHeadState(
-        lightId: string,
-        mode: ReactivityMode,
-        beatDetected: boolean,
-        now: number,
-    ): { pan: number; tilt: number; dimmer: number } {
-        const isFirstHead = lightId === 'moving1' ||
-            lightId.toLowerCase() === 'moving_left' ||
-            (lightId.startsWith('moving') && lightId.endsWith('1'));
-
-        // Initialize state for this light if it doesn't exist
-        if (!this.movingHeadStates[lightId]) {
-            const positions = isFirstHead ? LightShowService.HEAD1_POSITIONS : LightShowService.HEAD2_POSITIONS;
-            const initialPhase = isFirstHead ? 0 : 4;
-            this.movingHeadStates[lightId] = {
-                targetPan: positions.pan[initialPhase],
-                targetTilt: positions.tilt[initialPhase],
-                lastMoveTime: now - (isFirstHead ? 0 : 1500),
-                phase: initialPhase,
-            };
-        }
-
-        const state = this.movingHeadStates[lightId];
-        const timeSinceLastMove = now - state.lastMoveTime;
-        const timeTriggerMs = this.getMovingHeadHoldMs(mode);
-
-        // Toggle sync mode on a deterministic schedule
-        if (now >= this.nextSyncToggleTime) {
-            this.movingHeadSyncMode = !this.movingHeadSyncMode;
-            this.nextSyncToggleTime = now + LightShowService.SYNC_TOGGLE_MIN_MS +
-                (now % LightShowService.SYNC_TOGGLE_VARIANCE_MS);
-            if (this.verboseLogging) {
-                console.log(`[MH SYNC] ${this.movingHeadSyncMode ? 'SYNC MODE' : 'INDEPENDENT MODE'}`);
-            }
-        }
-
-        // Move on beat OR time-based fallback (easy mode uses time-based only)
-        const shouldMove = mode === 'easy'
-            ? timeSinceLastMove > timeTriggerMs
-            : beatDetected || timeSinceLastMove > timeTriggerMs;
-
-        if (shouldMove && timeSinceLastMove > LightShowService.MIN_MOVE_INTERVAL_MS) {
-            state.lastMoveTime = now;
-
-            const positions = this.movingHeadSyncMode
-                ? LightShowService.SYNC_MODE_POSITIONS
-                : (isFirstHead ? LightShowService.HEAD1_POSITIONS : LightShowService.HEAD2_POSITIONS);
-
-            state.phase = (state.phase + 1) % positions.pan.length;
-            state.targetPan = positions.pan[state.phase];
-            state.targetTilt = positions.tilt[state.phase];
-
-            if (this.verboseLogging) {
-                const syncLabel = this.movingHeadSyncMode ? '[SYNC]' : '';
-                console.log(`[MH MOVE] ${lightId} Phase ${state.phase}: PAN=${state.targetPan} TILT=${state.targetTilt} ${syncLabel}`);
-            }
-        }
-
-        let pan = state.targetPan;
-        let tilt = state.targetTilt;
-
-        // Siren effect overrides normal movement
-        const sirenEffect = this.getActiveEventByType('siren', now);
-        if (sirenEffect) {
-            const sweepRange = 100;
-            const periodMs = sirenEffect.rateMs ? sirenEffect.rateMs * 4 : 800;
-            const phaseOffset = isFirstHead ? 0 : periodMs / 2;
-            const phase = ((now + phaseOffset) % periodMs) / periodMs;
-            const triangle = phase < 0.5 ? phase * 2 : 2 - phase * 2;
-            const normalized = triangle * 2 - 1;
-            pan = 128 + normalized * sweepRange;
-            tilt = 100; // Point up during siren
-        }
-
-        // Rave mode: tighten the range for more focused beams
-        if (mode === 'rave') {
-            const centerPan = 128;
-            const centerTilt = 118;
-            pan = Math.round(centerPan + (pan - centerPan) * 0.6);
-            tilt = Math.round(centerTilt + (tilt - centerTilt) * 0.6);
-        }
-
-        // Clamp to safe ranges (0-127 for tilt to avoid strobe trigger)
-        pan = Math.max(0, Math.min(255, Math.round(pan)));
-        tilt = Math.max(0, Math.min(127, Math.round(tilt)));
-
-        // Full dimmer - always on
-        const dimmer = 1.0;
-
-        return { pan, tilt, dimmer };
-    }
-
-    private getMovingHeadHoldMs(mode: ReactivityMode): number {
-        switch (mode) {
-            case 'easy':
-                return 3200;
-            case 'medium':
-                return 2600;
-            case 'very_reactive':
-                return 2000;
-            case 'rave':
-                return 1600;
-            default:
-                return 2200;
-        }
-    }
-
-    private getReactivityProfile(mode: 'easy' | 'medium' | 'very_reactive' | 'rave'): ReactivityProfile {
-        switch (mode) {
-            case 'easy':
-                return {
-                    intensityBoost: 0.88,
-                    intensitySmoothing: 0.65,
-                    beatGain: 0.85,
-                    washBaseSwing: 0.25,
-                    washMotion: 0.06,
-                    washBeatImpact: 0.22,
-                    washBlendResponse: 0.30,  // Much faster color response
-                    parMotion: 0.06,
-                    parBeatImpact: 0.25,
-                    parBlendResponse: 0.30,  // Much faster color response
-                    accentProbabilityBase: 0.10,
-                    accentProbabilityBeat: 0.22,
-                    accentStrengthBase: 0.18,
-                    accentStrengthGain: 0.28,
-                    accentDecay: 0.60,
-                    washAccentMixMax: 0.38,
-                    parAccentMixMax: 0.45,
-                    accentMixInit: 0.45,
-                    channelSmoothingMultiplier: 1.0,
-                };
-            case 'very_reactive':
-                return {
-                    intensityBoost: 1.30,
-                    intensitySmoothing: 0.40,
-                    beatGain: 1.50,
-                    washBaseSwing: 0.38,
-                    washMotion: 0.12,
-                    washBeatImpact: 0.38,
-                    washBlendResponse: 0.45,  // Very fast color response
-                    parMotion: 0.12,
-                    parBeatImpact: 0.42,
-                    parBlendResponse: 0.45,  // Very fast color response
-                    accentProbabilityBase: 0.22,
-                    accentProbabilityBeat: 0.40,
-                    accentStrengthBase: 0.30,
-                    accentStrengthGain: 0.42,
-                    accentDecay: 0.38,
-                    washAccentMixMax: 0.75,
-                    parAccentMixMax: 0.82,
-                    accentMixInit: 0.70,
-                    channelSmoothingMultiplier: 1.5,
-                };
-            case 'rave':
-                // High-energy rave mode with very fast response
-                return {
-                    intensityBoost: 1.8,
-                    intensitySmoothing: 0.22,
-                    beatGain: 2.5,
-                    washBaseSwing: 0.60,
-                    washMotion: 0.18,
-                    washBeatImpact: 0.60,
-                    washBlendResponse: 0.55,  // Very fast color response
-                    parMotion: 0.18,
-                    parBeatImpact: 0.65,
-                    parBlendResponse: 0.55,  // Very fast color response
-                    accentProbabilityBase: 0.38,
-                    accentProbabilityBeat: 0.70,
-                    accentStrengthBase: 0.48,
-                    accentStrengthGain: 0.70,
-                    accentDecay: 0.20,
-                    washAccentMixMax: 0.92,
-                    parAccentMixMax: 0.98,
-                    accentMixInit: 0.92,
-                    channelSmoothingMultiplier: 2.0,
-                };
-            case 'medium':
-            default:
-                return {
-                    intensityBoost: 1.10,
-                    intensitySmoothing: 0.52,
-                    beatGain: 1.15,
-                    washBaseSwing: 0.30,
-                    washMotion: 0.08,
-                    washBeatImpact: 0.30,
-                    washBlendResponse: 0.35,  // Faster color response
-                    parMotion: 0.08,
-                    parBeatImpact: 0.32,
-                    parBlendResponse: 0.35,  // Faster color response
-                    accentProbabilityBase: 0.15,
-                    accentProbabilityBeat: 0.30,
-                    accentStrengthBase: 0.22,
-                    accentStrengthGain: 0.32,
-                    accentDecay: 0.50,
-                    washAccentMixMax: 0.45,
-                    parAccentMixMax: 0.52,
-                    accentMixInit: 0.50,
-                    channelSmoothingMultiplier: 1.2,
-                };
-        }
-    }
-
-    private easeOutCubic(value: number): number {
-        const clamped = this.clamp01(value);
-        const inv = 1 - clamped;
-        return 1 - inv * inv * inv;
-    }
-
-    private getEventResponses(eventType: AudioEventType): EventResponse[] {
-        switch (eventType) {
-            case 'siren':
-                return [
-                    {
-                        priority: 90,
-                        durationMs: 2000,
-                        cooldownMs: 0,
-                        applyTo: 'par',
-                        mode: 'replace',
-                        intensity: 1,
-                        color: { r: 1, g: 0, b: 0 },
-                        altColor: { r: 0, g: 0, b: 1 },
-                        rateMs: 200,
-                    },
-                ];
-            case 'bass_drop':
-                return [
-                    {
-                        priority: 100,
-                        durationMs: 450,
-                        cooldownMs: 300,
-                        applyTo: 'all',
-                        mode: 'replace',
-                        intensity: 1,
-                        color: { r: 1, g: 1, b: 1 },
-                    },
-                ];
-            case 'impact':
-                return [
-                    {
-                        priority: 95,
-                        durationMs: 180,
-                        cooldownMs: 150,
-                        applyTo: 'all',
-                        mode: 'replace',
-                        intensity: 1,
-                        color: { r: 1, g: 1, b: 1 },
-                    },
-                ];
-            case 'applause':
-                return [
-                    {
-                        priority: 70,
-                        durationMs: 1500,
-                        cooldownMs: 500,
-                        applyTo: 'wash',
-                        mode: 'overlay',
-                        intensity: 0.85,
-                        color: { r: 0, g: 1, b: 1 },
-                        altColor: { r: 1, g: 0, b: 1 },
-                        rateMs: 180,
-                    },
-                ];
-            case 'vocal_start':
-                return [
-                    {
-                        priority: 60,
-                        durationMs: 2000,
-                        cooldownMs: 500,
-                        applyTo: 'movingHead',
-                        mode: 'overlay',
-                        intensity: 0.9,
-                        color: { r: 1, g: 1, b: 1 },
-                    },
-                    {
-                        priority: 58,
-                        durationMs: 2000,
-                        cooldownMs: 500,
-                        applyTo: 'wash',
-                        mode: 'overlay',
-                        intensity: 0.35,
-                        color: { r: 0.2, g: 0.3, b: 0.5 },
-                    },
-                ];
-            case 'vocal_end':
-                return [
-                    {
-                        priority: 55,
-                        durationMs: 2500,
-                        cooldownMs: 500,
-                        applyTo: 'wash',
-                        mode: 'overlay',
-                        intensity: 0.3,
-                        color: { r: 0.1, g: 0.3, b: 0.6 },
-                    },
-                ];
-            case 'build_up':
-                return [
-                    {
-                        priority: 55,
-                        durationMs: 2000,
-                        cooldownMs: 1000,
-                        applyTo: 'all',
-                        mode: 'overlay',
-                        intensity: 0.8,
-                        color: { r: 1, g: 0.6, b: 0 },
-                    },
-                ];
-            case 'silence':
-                return [
-                    {
-                        priority: 65,
-                        durationMs: 4000,
-                        cooldownMs: 1000,
-                        applyTo: 'all',
-                        mode: 'replace',
-                        intensity: 0.2,
-                        color: { r: 0.02, g: 0.08, b: 0.18 },
-                    },
-                ];
-            default:
-                return [];
-        }
-    }
-
-    private pruneExpiredEventEffects(now: number): void {
-        if (this.activeEventEffects.length === 0) {
-            return;
-        }
-        this.activeEventEffects = this.activeEventEffects.filter((effect) => effect.until > now);
-    }
-
-    private getActiveEventEffect(groupName: LightGroupName, now: number): EventEffect | null {
-        if (this.activeEventEffects.length === 0) {
-            return null;
-        }
-        this.pruneExpiredEventEffects(now);
-        const candidates = this.activeEventEffects.filter(
-            (effect) => effect.applyTo === 'all' || effect.applyTo === groupName,
-        );
-        if (candidates.length === 0) {
-            return null;
-        }
-        candidates.sort((a, b) => b.priority - a.priority);
-        return candidates[0];
-    }
-
-    private getActiveEventByType(eventType: AudioEventType, now: number): EventEffect | null {
-        if (this.activeEventEffects.length === 0) {
-            return null;
-        }
-        this.pruneExpiredEventEffects(now);
-        const candidates = this.activeEventEffects.filter((effect) => effect.event === eventType);
-        if (candidates.length === 0) {
-            return null;
-        }
-        candidates.sort((a, b) => b.priority - a.priority);
-        return candidates[0];
-    }
-
-    private applyEventEffect(
-        effect: EventEffect,
-        now: number,
-        baseColor: ColorRGB,
-        baseIntensity: number,
-    ): { color: ColorRGB; intensity: number } {
-        let overrideColor = effect.color;
-        if (effect.altColor && effect.rateMs) {
-            const phase = Math.floor(now / effect.rateMs) % 2;
-            overrideColor = phase === 0 ? effect.color : effect.altColor;
-        }
-
-        if (effect.mode === 'replace') {
-            return {
-                color: overrideColor,
-                intensity: this.clamp01(effect.intensity),
-            };
-        }
-
-        const mixedColor = this.mixColors(baseColor, overrideColor, 0.55);
-        const overlayBlend = 0.35;
-        const blendedIntensity = this.clamp01(
-            baseIntensity * (1 - overlayBlend) + effect.intensity * overlayBlend,
-        );
-        return { color: mixedColor, intensity: blendedIntensity };
     }
 
     public start(): void {
@@ -1457,10 +590,10 @@ export class LightShowService {
         this.startupWarmupUntil = initTime + this.startupWarmupDurationMs;
         this.songConfigChangeTime = initTime;
         const initPalette = this.resolveSongPalette();
-        const initMode = this.normalizeReactivityMode(this.currentSongConfig?.reactivity_mode ?? 'medium');
+        const initMode = normalizeReactivityMode(this.currentSongConfig?.reactivity_mode ?? 'medium');
         this.currentReactivityMode = initMode;
         this.activePalette = initPalette;
-        this.resetGroupPatterns(initTime, initPalette, initMode);
+        this.patternEngine.resetGroupPatterns(initTime, initPalette, initMode);
 
         // FIXED: Initialize channels to ON state for instant startup
         // Pre-populate previousChannelValues so lights don't have to ramp from 0
@@ -1550,16 +683,11 @@ export class LightShowService {
                 return;
             }
 
-            this.pruneExpiredEventEffects(now);
+            this.eventEffectManager.pruneExpired(now);
 
             const palette = this.resolveSongPalette();
 
             this.activePalette = palette;
-
-            // Initialize pattern color if not set
-            if (this.currentPatternColor.r === 1 && this.currentPatternColor.g === 0 && this.currentPatternColor.b === 0) {
-                this.currentPatternColor = palette.primary;
-            }
 
             // ========== SILENCE DETECTION ==========
             // Check if audio is above threshold
@@ -1583,10 +711,10 @@ export class LightShowService {
 
             // Determine reactivity mode - override to 'easy' if in silence mode
             const reactivityModeRaw = this.currentSongConfig?.reactivity_mode ?? 'medium';
-            const normalizedMode = this.isInSilenceMode
+            const normalizedMode: ReactivityMode = this.isInSilenceMode
                 ? 'easy'
-                : this.normalizeReactivityMode(reactivityModeRaw);
-            const profile = this.getReactivityProfile(normalizedMode);
+                : normalizeReactivityMode(reactivityModeRaw);
+            const profile = getReactivityProfile(normalizedMode);
             const tempo = musicInfo.tempo || this.previousTempo || 120;
             const isStartup = now < this.startupWarmupUntil;
             const beatDetected = !isStartup && Boolean(musicInfo.beat_detected);
@@ -1613,29 +741,36 @@ export class LightShowService {
 
             const randomStrength = isStartup
                 ? 0
-                : this.clamp01((this.currentSongConfig?.random_color_percentage ?? 0) / 100);
+                : clamp01((this.currentSongConfig?.random_color_percentage ?? 0) / 100);
             if (randomStrength === 0 && Object.keys(this.beatRandomOverrides).length > 0) {
                 this.beatRandomOverrides = {};
             }
 
             const beatRisingEdge = beatDetected && !this.lastBeatDetected;
             if (beatRisingEdge) {
-                this.globalBeatCounter += 1;
+                this.patternEngine.incrementBeatCounter();
             }
 
             // NEW: Advance 4-step beat pattern on each beat
             if (!isStartup && beatRisingEdge) {
-                this.advancePatternOnBeat(now, true, normalizedMode, tempo, palette);
+                this.patternEngine.advancePatternOnBeat(now, true, normalizedMode, tempo, palette);
             }
 
             if (!isStartup) {
-                this.updateGroupPatterns(now, tempo, beatRisingEdge, normalizedMode, palette, randomStrength);
+                this.patternEngine.updateGroupPatterns(
+                    now,
+                    tempo,
+                    beatRisingEdge,
+                    normalizedMode,
+                    palette,
+                    randomStrength,
+                );
             }
 
             const rawFrequencies = {
-                bass: this.clamp01(musicInfo.frequencies?.bass || 0),
-                mid: this.clamp01(musicInfo.frequencies?.mid || 0),
-                treble: this.clamp01(musicInfo.frequencies?.treble || 0),
+                bass: clamp01(musicInfo.frequencies?.bass || 0),
+                mid: clamp01(musicInfo.frequencies?.mid || 0),
+                treble: clamp01(musicInfo.frequencies?.treble || 0),
             };
 
             this.updateFrequencyEnvelope(rawFrequencies, deltaSeconds);
@@ -1651,7 +786,7 @@ export class LightShowService {
                 );
             }
 
-            const energyLevel = this.clamp01(
+            const energyLevel = clamp01(
                 musicInfo.energy ?? (rawFrequencies.bass + rawFrequencies.mid + rawFrequencies.treble) / 3,
             );
 
@@ -1660,6 +795,7 @@ export class LightShowService {
             this.channelContext = {};
 
             this.ensureLightSides(lightsConfig);
+            const activeSirenEffect = this.eventEffectManager.getActiveEffectByType('siren', now);
 
             let washCount = 0;
             let parCount = 0;
@@ -1704,30 +840,23 @@ export class LightShowService {
                       : isMovingHead
                         ? 'movingHead'
                         : 'accent';
-                let patternState = this.groupPatternStates[groupName] as GroupPatternState | undefined;
+                let patternState = this.patternEngine.getGroupPatternState(groupName);
                 if (!patternState) {
-                    const initSequence = this.getPatternSequence(normalizedMode, groupName);
-                    const defaultPattern: 'primary' | 'secondary' = groupName === 'par' || groupName === 'accent' ? 'secondary' : 'primary';
-                    const baseColor = defaultPattern === 'secondary' ? palette.secondary : palette.primary;
-                    patternState = this.createInitialGroupPatternState(
-                        baseColor,
-                        now,
-                        defaultPattern,
-                        initSequence,
-                        groupName,
-                        normalizedMode,
-                    );
-                    this.groupPatternStates[groupName] = patternState;
+                    this.patternEngine.resetGroupPatterns(now, palette, normalizedMode);
+                    patternState = this.patternEngine.getGroupPatternState(groupName);
+                }
+                if (!patternState) {
+                    return;
                 }
                 const patternIsOn = patternState.isOn;
                 const lightSide = this.getLightSide(lightId);
                 const patternColor = patternState.targetColor;
                 let colorTarget: ColorRGB = patternColor;
-                const primaryDistance = this.colorDistance(patternColor, palette.primary);
-                const secondaryDistance = this.colorDistance(patternColor, palette.secondary);
+                const primaryDistance = colorDistance(patternColor, palette.primary);
+                const secondaryDistance = colorDistance(patternColor, palette.secondary);
                 const blendDenominator = primaryDistance + secondaryDistance;
                 blendValue = blendDenominator > 0
-                    ? this.clamp01(secondaryDistance / blendDenominator)
+                    ? clamp01(secondaryDistance / blendDenominator)
                     : 0.5;
 
                 const effectiveMinimumIntensity = isStartup ? 0 : minimumIntensity;
@@ -1746,7 +875,7 @@ export class LightShowService {
                     if (isWash || isPar) {
                         // Get base intensity from 4-step pattern
                         const fixtureType = isWash ? 'wash' : 'par';
-                        const patternDim = this.getFixtureDimLevel(side, fixtureType, normalizedMode);
+                        const patternDim = this.patternEngine.getFixtureDimLevel(side, fixtureType, normalizedMode);
 
                         if (isPar) {
                             // PARs: instant on/off based on pattern - skip all smoothing
@@ -1755,7 +884,9 @@ export class LightShowService {
                             this.lightIntensitySmoother[lightId] = patternDim;
                             // Debug: log PAR state changes
                             if (this.debugFrameCount % 30 === 0) {
-                                console.log(`[PAR] ${lightId} side=${side} step=${this.patternStep} dim=${patternDim}`);
+                                console.log(
+                                    `[PAR] ${lightId} side=${side} step=${this.patternEngine.getPatternStep()} dim=${patternDim}`,
+                                );
                             }
                         } else {
                             // Washes: always on, no boosts needed
@@ -1763,23 +894,29 @@ export class LightShowService {
                         }
                     } else if (isMovingHead) {
                         // Moving heads use their own state - mostly on with beat bumps
-                        const mhState = this.getMovingHeadState(lightId, normalizedMode, beatDetected, now);
+                        const mhState = this.movingHeadController.getState(
+                            lightId,
+                            normalizedMode,
+                            beatDetected,
+                            now,
+                            activeSirenEffect,
+                        );
                         intensity = mhState.dimmer;
                     } else {
                         // Fallback for other fixture types
                         const envelopeBase = envelope.overall * 0.4 + envelope.bass * 0.3;
-                        intensity = this.clamp01(beatPulse * 0.5 + envelopeBase * 0.5);
+                        intensity = clamp01(beatPulse * 0.5 + envelopeBase * 0.5);
                     }
                 }
 
                 // No smoothing - instant intensity changes
-                intensity = this.clamp01(intensity);
+                intensity = clamp01(intensity);
                 this.lightIntensitySmoother[lightId] = intensity;
 
                 // Apply per-light color variation based on random_color_percentage
                 const randomPercent = this.currentSongConfig?.random_color_percentage ?? 0;
                 if (randomPercent > 0) {
-                    colorTarget = this.varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
+                    colorTarget = varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
                 }
 
                 if (patternIsOn && accentColor && accentWeight > 0.05) {
@@ -1788,23 +925,23 @@ export class LightShowService {
                         case 'wash':
                             accentRatio = Math.min(
                                 profile.washAccentMixMax,
-                                this.clamp01(accentWeight * 0.25 + beatPulse * 0.05),
+                                clamp01(accentWeight * 0.25 + beatPulse * 0.05),
                             );
                             break;
                         case 'par':
                             accentRatio = Math.min(
                                 profile.parAccentMixMax,
-                                this.clamp01(accentWeight * 0.35 + beatPulse * 0.05),
+                                clamp01(accentWeight * 0.35 + beatPulse * 0.05),
                             );
                             break;
                         case 'movingHead':
-                            accentRatio = this.clamp01(accentWeight * 0.25 + beatPulse * 0.04);
+                            accentRatio = clamp01(accentWeight * 0.25 + beatPulse * 0.04);
                             break;
                         default:
-                            accentRatio = this.clamp01(accentWeight * 0.45);
+                            accentRatio = clamp01(accentWeight * 0.45);
                             break;
                     }
-                    colorTarget = this.mixColors(colorTarget, accentColor, accentRatio);
+                    colorTarget = mixColors(colorTarget, accentColor, accentRatio);
                 }
 
                 if (isPar) {
@@ -1815,7 +952,7 @@ export class LightShowService {
                     const holdState = this.parHoldState[lightId];
                     const prevColor = this.debugLightState[lightId]?.color;
                     const prevIntensity = this.debugLightState[lightId]?.intensity ?? intensity;
-                    const colorShift = prevColor ? this.colorDistance(prevColor, colorTarget) : 0;
+                    const colorShift = prevColor ? colorDistance(prevColor, colorTarget) : 0;
                     const intensityShift = Math.abs(intensity - prevIntensity);
 
                     if (holdDurationMs > 0) {
@@ -1845,9 +982,14 @@ export class LightShowService {
                 // Only apply event effects if the pattern says this light should be ON
                 // PARs that should be off stay off regardless of events
                 if (intensity > 0) {
-                    const eventEffect = this.getActiveEventEffect(groupName, now);
+                    const eventEffect = this.eventEffectManager.getActiveEffect(groupName, now);
                     if (eventEffect) {
-                        const adjusted = this.applyEventEffect(eventEffect, now, finalColor, intensity);
+                        const adjusted = this.eventEffectManager.applyEffect(
+                            eventEffect,
+                            now,
+                            finalColor,
+                            intensity,
+                        );
                         finalColor = adjusted.color;
                         intensity = adjusted.intensity;
                     }
@@ -1894,7 +1036,7 @@ export class LightShowService {
                 if (isMovingHead) {
                     // Apply dimmer level and ensure it stays in safe dimmer range (0-127)
                     // Many moving heads use 0-127 for dimmer, 128-255 for strobe
-                    dimmerVal = Math.round(dimmerVal * this.movingHeadDimmerLevel);
+                    dimmerVal = Math.round(dimmerVal * this.movingHeadController.getDimmerLevel());
                     dimmerVal = Math.min(127, dimmerVal, dimmerCap); // Cap at 127 to avoid strobe range
                 } else if (isPar) {
                     // CO-Z PAR fixtures have separate strobe channel, so dimmer uses full 0-255 range
@@ -1914,7 +1056,7 @@ export class LightShowService {
 
                 const baseChannelSmoothing = isWash ? this.washChannelSmoothing : this.parChannelSmoothing;
                 const smoothingRamp = this.getChannelSmoothingRamp(now);
-                const smoothingFactor = this.clamp01(
+                const smoothingFactor = clamp01(
                     baseChannelSmoothing * profile.channelSmoothingMultiplier * smoothingRamp,
                 );
 
@@ -1969,7 +1111,13 @@ export class LightShowService {
                     const tiltChannel = light.channels.tilt;
 
                     // Get movement from new beat-synced zone system
-                    const mhState = this.getMovingHeadState(lightId, normalizedMode, beatDetected, now);
+                    const mhState = this.movingHeadController.getState(
+                        lightId,
+                        normalizedMode,
+                        beatDetected,
+                        now,
+                        activeSirenEffect,
+                    );
                     let finalPan = mhState.pan;
                     let finalTilt = mhState.tilt;
 
@@ -2107,12 +1255,12 @@ export class LightShowService {
                 tempo,
                 beat: Boolean(musicInfo.beat_detected),
                 beatStrength: beatLift,
-                energy: this.clamp01(averageEnergy),
+                energy: clamp01(averageEnergy),
                 randomColorPercentage: this.currentSongConfig?.random_color_percentage ?? 0,
-                washIntensity: this.clamp01(washIntensityAverage),
-                parIntensity: this.clamp01(parIntensityAverage),
-                washBlend: this.clamp01(washBlendAverage),
-                parBlend: this.clamp01(parBlendAverage),
+                washIntensity: clamp01(washIntensityAverage),
+                parIntensity: clamp01(parIntensityAverage),
+                washBlend: clamp01(washBlendAverage),
+                parBlend: clamp01(parBlendAverage),
                 generatedAt: now,
             };
 
@@ -2154,10 +1302,11 @@ export class LightShowService {
         this.startupWarmupStart = 0;
         this.startupWarmupUntil = 0;
         this.songConfigChangeTime = 0;
-        this.groupPatternStates = {};
-        this.globalBeatCounter = 0;
         this.beatEnvelopeValue = 1;
         this.beatEnvelopeLastUpdate = 0;
+        this.patternEngine.reset();
+        this.movingHeadController.reset();
+        this.eventEffectManager.reset();
         this.dmxEngine.reset();
         this.dmxController.allLightsOff();
         this.dmxController.disconnectHardware();
@@ -2181,29 +1330,29 @@ export class LightShowService {
     }
 
     public setMovingHeadPattern(
-        pattern: 'sweep' | 'circle' | 'bounce' | 'figure8' | 'random' | 'strobe_pos' | 'center',
+        pattern: MovingHeadPattern,
     ): void {
-        this.movingHeadPattern = pattern;
+        this.movingHeadController.setPattern(pattern);
     }
 
     public setMovingHeadSpeed(speed: number): void {
-        this.movingHeadSpeed = Math.max(0.1, Math.min(5.0, speed)); // Clamp between 0.1x and 5x
+        this.movingHeadController.setSpeed(speed);
     }
 
-    public getMovingHeadPattern(): string {
-        return this.movingHeadPattern;
+    public getMovingHeadPattern(): MovingHeadPattern {
+        return this.movingHeadController.getPattern();
     }
 
     public getMovingHeadSpeed(): number {
-        return this.movingHeadSpeed;
+        return this.movingHeadController.getSpeed();
     }
 
     public setMovingHeadDimmer(level: number): void {
-        this.movingHeadDimmerLevel = Math.max(0.0, Math.min(1.0, level)); // Clamp 0-100%
+        this.movingHeadController.setDimmerLevel(level);
     }
 
     public getMovingHeadDimmer(): number {
-        return this.movingHeadDimmerLevel;
+        return this.movingHeadController.getDimmerLevel();
     }
 
     public updateSongConfig(songConfig: SongConfig | null): void {
@@ -2215,7 +1364,7 @@ export class LightShowService {
         this.currentSongConfig = songConfig;
         const palettePreview = this.resolveSongPalette();
         const reactivityMode = songConfig?.reactivity_mode ?? 'medium';
-        const normalizedMode = this.normalizeReactivityMode(reactivityMode);
+        const normalizedMode = normalizeReactivityMode(reactivityMode);
         this.currentReactivityMode = normalizedMode;
         if (this.verboseLogging) {
             console.log(
@@ -2237,8 +1386,8 @@ export class LightShowService {
             this.seedColorSmoothingFromState(lightsConfig, previousLightState);
         }
 
-        this.resetGroupPatterns(now, palettePreview, normalizedMode);
-        const paletteChanged = !this.palettesEqual(previousPalette, palettePreview);
+        this.patternEngine.resetGroupPatterns(now, palettePreview, normalizedMode);
+        const paletteChanged = !palettesEqual(previousPalette, palettePreview);
         if (paletteChanged) {
             this.previousPalette = previousPalette;
             this.paletteTransitionActive = true;
@@ -2268,53 +1417,7 @@ export class LightShowService {
     }
 
     public updateAudioEvents(events: AudioEvent[]): void {
-        if (events.length === 0) {
-            return;
-        }
-        this.lastAudioEvents = events;
-        const now = Date.now();
-
-        for (const event of events) {
-            const responses = this.getEventResponses(event.type);
-            if (responses.length === 0) {
-                continue;
-            }
-            const lastTriggered = this.eventCooldowns[event.type] ?? 0;
-            const maxCooldown = responses.reduce((max, response) => Math.max(max, response.cooldownMs), 0);
-            if (maxCooldown > 0 && now - lastTriggered < maxCooldown) {
-                continue;
-            }
-            this.eventCooldowns[event.type] = now;
-
-            for (const response of responses) {
-                const until = now + response.durationMs;
-                const existing = this.activeEventEffects.find(
-                    (effect) => effect.event === event.type && effect.applyTo === response.applyTo,
-                );
-                if (existing) {
-                    existing.until = Math.max(existing.until, until);
-                    existing.priority = response.priority;
-                    existing.applyTo = response.applyTo;
-                    existing.mode = response.mode;
-                    existing.intensity = response.intensity;
-                    existing.color = response.color;
-                    existing.altColor = response.altColor;
-                    existing.rateMs = response.rateMs;
-                } else {
-                    this.activeEventEffects.push({
-                        event: event.type,
-                        until,
-                        priority: response.priority,
-                        applyTo: response.applyTo,
-                        mode: response.mode,
-                        intensity: response.intensity,
-                        color: response.color,
-                        altColor: response.altColor,
-                        rateMs: response.rateMs,
-                    });
-                }
-            }
-        }
+        this.eventEffectManager.processEvents(events);
     }
 
     private seedColorSmoothingFromState(
@@ -2334,9 +1437,9 @@ export class LightShowService {
                 continue;
             }
             const safeColor: ColorRGB = {
-                r: this.clamp01(color.r),
-                g: this.clamp01(color.g),
-                b: this.clamp01(color.b),
+                r: clamp01(color.r),
+                g: clamp01(color.g),
+                b: clamp01(color.b),
             };
 
             const type = (light.type || '').toLowerCase();
@@ -2360,503 +1463,6 @@ export class LightShowService {
         }
     }
 
-    private resetGroupPatterns(now: number, palette: SongPalette, mode: ReactivityMode): void {
-        const primary = palette.primary;
-        const secondary = palette.secondary;
-        this.groupPatternStates = {
-            wash: this.createInitialGroupPatternState(
-                primary,
-                now,
-                'primary',
-                this.getPatternSequence(mode, 'wash'),
-                'wash',
-                mode,
-            ),
-            par: this.createInitialGroupPatternState(
-                secondary,
-                now,
-                'secondary',
-                this.getPatternSequence(mode, 'par'),
-                'par',
-                mode,
-            ),
-            movingHead: this.createInitialGroupPatternState(
-                primary,
-                now,
-                'primary',
-                this.getPatternSequence(mode, 'movingHead'),
-                'movingHead',
-                mode,
-            ),
-            accent: this.createInitialGroupPatternState(
-                secondary,
-                now,
-                'secondary',
-                this.getPatternSequence(mode, 'accent'),
-                'accent',
-                mode,
-            ),
-        };
-        for (const [groupName, state] of Object.entries(this.groupPatternStates)) {
-            if (state) {
-                const holdMs = this.getPatternHoldMs(mode, groupName as LightGroupName);
-                state.nextEligibleChangeTime = now + holdMs;
-            }
-        }
-        this.globalBeatCounter = 0;
-    }
-
-    private createInitialGroupPatternState(
-        initialColor: ColorRGB,
-        now: number,
-        initialPattern: PatternName,
-        sequence: Array<PatternName>,
-        group: LightGroupName,
-        mode: ReactivityMode,
-    ): GroupPatternState {
-        const initialIndex = Math.max(0, sequence.indexOf(initialPattern));
-        const activePattern = sequence[initialIndex] ?? initialPattern;
-        const initialOn = activePattern !== 'off';
-        return {
-            cycleIndex: initialIndex,
-            activePattern,
-            isOn: initialOn,
-            targetColor: activePattern === 'off' ? { r: 0, g: 0, b: 0 } : initialColor,
-            beatsSinceChange: 0,
-            lastChangeTime: now,
-            minOnHoldUntil: initialOn ? now + this.getMinGroupOnDurationMs(mode, group) : 0,
-            offUntilTime: activePattern === 'off' ? now + 1000 : 0,
-            offUntilBeat: activePattern === 'off' ? this.globalBeatCounter + 1 : 0,
-            nextEligibleChangeTime: now,
-            sequence,
-        };
-    }
-
-    private ensureGroupPatternStates(now: number, palette: SongPalette, mode: ReactivityMode): void {
-        const washSequence = this.getPatternSequence(mode, 'wash');
-        const parSequence = this.getPatternSequence(mode, 'par');
-        const movingSequence = this.getPatternSequence(mode, 'movingHead');
-        const accentSequence = this.getPatternSequence(mode, 'accent');
-
-        this.groupPatternStates.wash = this.ensureGroupPatternState(
-            this.groupPatternStates.wash,
-            palette.primary,
-            now,
-            washSequence,
-            'primary',
-            'wash',
-            mode,
-        );
-        this.groupPatternStates.par = this.ensureGroupPatternState(
-            this.groupPatternStates.par,
-            palette.secondary,
-            now,
-            parSequence,
-            'secondary',
-            'par',
-            mode,
-        );
-        this.groupPatternStates.movingHead = this.ensureGroupPatternState(
-            this.groupPatternStates.movingHead,
-            palette.primary,
-            now,
-            movingSequence,
-            'primary',
-            'movingHead',
-            mode,
-        );
-        this.groupPatternStates.accent = this.ensureGroupPatternState(
-            this.groupPatternStates.accent,
-            palette.secondary,
-            now,
-            accentSequence,
-            'secondary',
-            'accent',
-            mode,
-        );
-    }
-
-    private ensureGroupPatternState(
-        existing: GroupPatternState | undefined,
-        baseColor: ColorRGB,
-        now: number,
-        sequence: Array<PatternName>,
-        defaultPattern: 'primary' | 'secondary',
-        group: LightGroupName,
-        mode: ReactivityMode,
-    ): GroupPatternState {
-        if (!existing || !this.sequenceEquals(existing.sequence, sequence)) {
-            return this.createInitialGroupPatternState(baseColor, now, defaultPattern, sequence, group, mode);
-        }
-        existing.sequence = sequence;
-        existing.cycleIndex = existing.cycleIndex % sequence.length;
-        existing.activePattern = sequence[existing.cycleIndex];
-        if (!existing.minOnHoldUntil) {
-            existing.minOnHoldUntil = existing.isOn ? now + this.getMinGroupOnDurationMs(mode, group) : 0;
-        }
-        if (!existing.nextEligibleChangeTime) {
-            existing.nextEligibleChangeTime = now;
-        }
-        // FIXED: Only update targetColor when pattern CHANGES, not every frame
-        // This was causing constant color regeneration and flashing
-        // Colors are now only set in advanceGroupPattern when pattern transitions
-        existing.isOn = existing.activePattern !== 'off';
-        return existing;
-    }
-
-    private updateGroupPatterns(
-        now: number,
-        tempo: number,
-        beatRisingEdge: boolean,
-        mode: ReactivityMode,
-        palette: SongPalette,
-        randomStrength: number,
-    ): void {
-        this.ensureGroupPatternStates(now, palette, mode);
-        const beatIntervalMs = this.getBeatIntervalMs(tempo);
-
-        if (beatRisingEdge) {
-            for (const [groupKey, state] of Object.entries(this.groupPatternStates)) {
-                if (!state) {
-                    continue;
-                }
-                state.beatsSinceChange += 1;
-                // REMOVED: Random color regeneration on every beat was causing flashing
-                // Random colors are now only set when pattern first switches to 'random'
-                // in advanceGroupPattern()
-            }
-        }
-
-        for (const [groupKey, state] of Object.entries(this.groupPatternStates)) {
-            if (!state) {
-                continue;
-            }
-
-            const beatsPerChange = this.getBeatsPerChange(mode, groupKey as LightGroupName);
-            const holdActive =
-                !state.isOn && (now < state.offUntilTime || this.globalBeatCounter < state.offUntilBeat);
-            const onHoldActive = state.isOn && now < state.minOnHoldUntil;
-            const timeSinceChange = now - state.lastChangeTime;
-            // FIXED: Both conditions must respect onHoldActive AND holdActive
-            const shouldChange =
-                !holdActive && !onHoldActive && (
-                    state.beatsSinceChange >= beatsPerChange ||
-                    timeSinceChange >= beatsPerChange * beatIntervalMs * 1.5
-                );
-
-            if (shouldChange && now >= state.nextEligibleChangeTime) {
-                const nextPattern = state.sequence[(state.cycleIndex + 1) % state.sequence.length];
-                if (this.verboseLogging) {
-                    console.log(
-                        `[PATTERN CHANGE] ${groupKey}: ${state.activePattern} -> ${nextPattern} ` +
-                        `(beats=${state.beatsSinceChange}, time=${Math.round(timeSinceChange)}ms)`,
-                    );
-                }
-                this.advanceGroupPattern(
-                    groupKey as LightGroupName,
-                    state,
-                    now,
-                    palette,
-                    beatIntervalMs,
-                    randomStrength,
-                    mode,
-                );
-            }
-        }
-    }
-
-    private advanceGroupPattern(
-        group: LightGroupName,
-        state: GroupPatternState,
-        now: number,
-        palette: SongPalette,
-        beatIntervalMs: number,
-        randomStrength: number,
-        mode: ReactivityMode,
-    ): void {
-        state.cycleIndex = (state.cycleIndex + 1) % state.sequence.length;
-        const sequencePattern = state.sequence[state.cycleIndex];
-        let pattern = sequencePattern;
-        const randomChance = this.clamp01(randomStrength);
-        if (pattern !== 'off' && randomChance > 0 && Math.random() < randomChance) {
-            pattern = 'random';
-        }
-        state.activePattern = pattern;
-
-        state.nextEligibleChangeTime = now + this.getPatternHoldMs(mode, group);
-
-        switch (pattern) {
-            case 'primary':
-                state.isOn = true;
-                state.targetColor = palette.primary;
-                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
-                state.offUntilTime = 0;
-                state.offUntilBeat = 0;
-                break;
-            case 'secondary':
-                state.isOn = true;
-                state.targetColor = palette.secondary;
-                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
-                state.offUntilTime = 0;
-                state.offUntilBeat = 0;
-                break;
-            case 'accent':
-                state.isOn = true;
-                state.targetColor = this.pickAccentColor(palette);
-                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
-                state.offUntilTime = 0;
-                state.offUntilBeat = 0;
-                break;
-            case 'random':
-                state.isOn = true;
-                state.targetColor = this.generateRandomPatternColor(palette, randomStrength, group);
-                state.minOnHoldUntil = now + this.getMinGroupOnDurationMs(mode, group);
-                state.offUntilTime = 0;
-                state.offUntilBeat = 0;
-                break;
-            case 'off':
-            default:
-                state.isOn = false;
-                state.targetColor = { r: 0, g: 0, b: 0 };
-                state.minOnHoldUntil = 0;
-                state.offUntilTime = now + Math.max(1000, beatIntervalMs * 1.2);
-                state.offUntilBeat = this.globalBeatCounter + 2;
-                break;
-        }
-
-        state.beatsSinceChange = 0;
-        state.lastChangeTime = now;
-    }
-
-    private sequenceEquals(a: Array<PatternName>, b: Array<PatternName>): boolean {
-        if (a.length !== b.length) {
-            return false;
-        }
-        for (let i = 0; i < a.length; i += 1) {
-            if (a[i] !== b[i]) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private getPatternSequence(mode: ReactivityMode, group: LightGroupName): Array<PatternName> {
-        switch (mode) {
-            case 'easy':
-                switch (group) {
-                    case 'wash':
-                        // NO 'off' states - lights always on, just changing colors slowly
-                        return ['primary', 'secondary', 'primary', 'accent', 'primary', 'secondary', 'primary', 'secondary'];
-                    case 'par':
-                        return ['secondary', 'primary', 'secondary', 'accent', 'secondary', 'primary', 'accent', 'secondary'];
-                    case 'movingHead':
-                        return ['primary', 'secondary', 'primary', 'accent'];
-                    case 'accent':
-                    default:
-                        return ['accent', 'primary', 'secondary', 'accent'];
-                }
-            case 'medium':
-                switch (group) {
-                    case 'wash':
-                        // Keep 'off' minimal - removed entirely for medium mode
-                        return ['primary', 'secondary', 'primary', 'accent', 'primary', 'secondary'];
-                    case 'par':
-                        return ['secondary', 'primary', 'accent', 'secondary', 'primary', 'accent'];
-                    case 'movingHead':
-                        // More varied colors for moving heads
-                        return ['primary', 'accent', 'secondary', 'accent', 'primary', 'secondary'];
-                    case 'accent':
-                    default:
-                        return ['accent', 'primary', 'accent', 'secondary'];
-                }
-            case 'very_reactive':
-                switch (group) {
-                    case 'wash':
-                        return ['primary', 'accent', 'secondary', 'primary'];
-                    case 'par':
-                        return ['secondary', 'accent', 'primary', 'secondary'];
-                    case 'movingHead':
-                        // Very frequent color changes for reactive mode
-                        return ['primary', 'accent', 'secondary', 'accent', 'primary', 'secondary'];
-                    case 'accent':
-                    default:
-                        return ['accent', 'primary', 'accent', 'secondary'];
-                }
-            case 'rave':
-                switch (group) {
-                    case 'wash':
-                        return ['primary', 'secondary', 'accent', 'primary'];
-                    case 'par':
-                        return ['secondary', 'primary', 'accent', 'secondary'];
-                    case 'movingHead':
-                        // Maximum color variety for rave mode
-                        return ['accent', 'primary', 'secondary', 'accent', 'primary', 'secondary'];
-                    case 'accent':
-                    default:
-                        return ['accent', 'primary', 'accent', 'secondary'];
-                }
-            default:
-                return ['primary', 'secondary', 'accent', 'primary'];
-        }
-    }
-
-    private getMovingHeadIntensityBoost(mode: ReactivityMode): number {
-        // Significantly different boosts per mode so reactivity change is noticeable
-        switch (mode) {
-            case 'easy':
-                return 0.8;  // Dimmer, calmer
-            case 'medium':
-                return 1.3;  // Normal
-            case 'very_reactive':
-                return 1.8;  // Brighter, more intense
-            case 'rave':
-                return 2.5;  // Maximum intensity
-            default:
-                return 1.3;
-        }
-    }
-
-    private getMovingHeadSpeedMultiplier(mode: ReactivityMode): number {
-        switch (mode) {
-            case 'easy':
-                return 0.85;
-            case 'medium':
-                return 1.1;
-            case 'very_reactive':
-                return 1.5;
-            case 'rave':
-                return 1.9;
-            default:
-                return 1.0;
-        }
-    }
-
-    private getIntensityRampSettings(mode: ReactivityMode): { up: number; down: number } {
-        // Instant on/off - no ramping
-        return { up: 1.0, down: 1.0 };
-    }
-
-    private getMinGroupOnDurationMs(mode: ReactivityMode, group: LightGroupName): number {
-        if (group === 'movingHead') {
-            return 1200;
-        }
-        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
-            return 350;
-        }
-        return this.minGroupOnDurationMs;
-    }
-
-    private getPatternHoldMs(mode: ReactivityMode, group: LightGroupName): number {
-        let baseHold: number;
-        switch (mode) {
-            case 'easy':
-                baseHold = 3000;
-                break;
-            case 'very_reactive':
-                baseHold = 1200;
-                break;
-            case 'rave':
-                baseHold = 800;
-                break;
-            case 'medium':
-            default:
-                baseHold = 2000;
-                break;
-        }
-
-        if (group === 'movingHead') {
-            if (mode === 'rave') {
-                return 300;
-            }
-            return Math.max(600, Math.round(baseHold * 0.7));
-        }
-
-        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
-            return 300;
-        }
-
-        return baseHold;
-    }
-
-    private getBeatsPerChange(mode: ReactivityMode, group?: LightGroupName): number {
-        let baseBeats: number;
-        switch (mode) {
-            case 'easy':
-                baseBeats = 16; // 8 seconds at 120 BPM
-                break;
-            case 'very_reactive':
-                baseBeats = 6;  // 3 seconds at 120 BPM
-                break;
-            case 'rave':
-                baseBeats = 4;  // 2 seconds at 120 BPM
-                break;
-            case 'medium':
-            default:
-                baseBeats = 16; // 8 seconds at 120 BPM
-                break;
-        }
-
-        if (mode === 'rave' && (group === 'wash' || group === 'par')) {
-            return 1;
-        }
-
-        if (group === 'movingHead') {
-            if (mode === 'rave') {
-                return 1;
-            }
-            return Math.max(2, Math.round(baseBeats * 0.6));
-        }
-
-        return baseBeats;
-    }
-
-    private normalizeReactivityMode(mode?: string | null): ReactivityMode {
-        switch (mode) {
-            case 'easy':
-            case 'medium':
-            case 'very_reactive':
-            case 'rave':
-                return mode;
-            default:
-                return 'medium';
-        }
-    }
-
-    private generateRandomPatternColor(
-        palette: SongPalette,
-        randomStrength: number,
-        group: LightGroupName,
-    ): ColorRGB {
-        const accent = this.pickAccentColor(palette);
-        const primary = palette.primary;
-        const secondary = palette.secondary;
-        const randomHue = Math.random() * 360;
-        const vivid = this.hslToRgb(randomHue, 70, 55);
-        const baseRandomBlend = group === 'movingHead' ? 0.35 : 0.28;
-        const randomBias = this.clamp01(randomStrength);
-        const randomBlend = this.clamp01(baseRandomBlend + randomBias * 0.25);
-        const accentBlend = this.clamp01(0.25 + randomBias * 0.15);
-        const secondaryBlend = this.clamp01(0.18 + randomBias * 0.1);
-        let color = this.mixColors(primary, vivid, randomBlend);
-        color = this.mixColors(color, accent, accentBlend);
-        color = this.mixColors(color, secondary, secondaryBlend);
-        return color;
-    }
-
-    private palettesEqual(a: SongPalette, b: SongPalette): boolean {
-        return (
-            a.primaryName === b.primaryName &&
-            a.secondaryName === b.secondaryName &&
-            this.colorsEqual(a.primary, b.primary) &&
-            this.colorsEqual(a.secondary, b.secondary)
-        );
-    }
-
-    private colorsEqual(a: ColorRGB, b: ColorRGB): boolean {
-        const eps = 1e-6;
-        return Math.abs(a.r - b.r) < eps && Math.abs(a.g - b.g) < eps && Math.abs(a.b - b.b) < eps;
-    }
-
     private getChannelSmoothingRamp(now: number): number {
         const minFactor = 0.2;
         if (this.songConfigChangeTime === 0) {
@@ -2869,8 +1475,8 @@ export class LightShowService {
         if (elapsed >= this.channelSmoothingRampDurationMs) {
             return 1;
         }
-        const progress = this.clamp01(elapsed / this.channelSmoothingRampDurationMs);
-        const eased = this.easeOutCubic(progress);
+        const progress = clamp01(elapsed / this.channelSmoothingRampDurationMs);
+        const eased = easeOutCubic(progress);
         const span = 1 - minFactor;
         return minFactor + eased * span;
     }
@@ -2883,9 +1489,9 @@ export class LightShowService {
     ): ColorRGB {
         // Instant color changes - no smoothing
         const targetClamped: ColorRGB = {
-            r: this.clamp01(target.r),
-            g: this.clamp01(target.g),
-            b: this.clamp01(target.b),
+            r: clamp01(target.r),
+            g: clamp01(target.g),
+            b: clamp01(target.b),
         };
 
         // Update state for tracking but return target immediately
@@ -2921,20 +1527,11 @@ export class LightShowService {
         // Allow lights to turn completely OFF for maximum dynamic range
         // Return 0 so lights can go from full off to full on
         return 0;
-
-        // Old code kept minimum floors - removed to allow full off
-        if (flags.isMovingHead) {
-            return 0.08; // Wash lights can go dim
-        }
-        if (flags.isPar) {
-            return 0.05; // PAR lights can go nearly off
-        }
-        return 0.05;
     }
 
     private smoothValue(channel: number, newValue: number, factor?: number, now: number = Date.now()): number {
         const previousValue = this.previousChannelValues[channel] ?? 0;
-        const alpha = this.clamp01(factor ?? this.defaultChannelSmoothing);
+        const alpha = clamp01(factor ?? this.defaultChannelSmoothing);
         let smoothedValue = previousValue + (newValue - previousValue) * alpha;
 
         const metadata = this.channelContext[channel];
@@ -2959,12 +1556,4 @@ export class LightShowService {
         return this.previousChannelValues[channel];
     }
 
-    private easeInOutCubic(value: number): number {
-        const clamped = this.clamp01(value);
-        if (clamped < 0.5) {
-            return 4 * clamped * clamped * clamped;
-        }
-        const inv = 1 - clamped;
-        return 1 - 4 * inv * inv * inv;
-    }
 }

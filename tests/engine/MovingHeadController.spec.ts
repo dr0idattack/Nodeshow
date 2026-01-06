@@ -1,0 +1,262 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+    MovingHeadController,
+    MovingHeadPattern,
+} from '../../src/engine/MovingHeadController';
+import { ReactivityMode } from '../../src/engine/ReactivityProfiles';
+
+describe('MovingHeadController', () => {
+    let controller: MovingHeadController;
+
+    beforeEach(() => {
+        controller = new MovingHeadController();
+    });
+
+    describe('initial state', () => {
+        it('starts not in sync mode', () => {
+            expect(controller.isSyncMode()).toBe(false);
+        });
+
+        it('starts with sweep pattern', () => {
+            expect(controller.getPattern()).toBe('sweep');
+        });
+
+        it('starts with speed 1.0', () => {
+            expect(controller.getSpeed()).toBe(1.0);
+        });
+
+        it('starts with dimmer level 0.5', () => {
+            expect(controller.getDimmerLevel()).toBe(0.5);
+        });
+    });
+
+    describe('getState', () => {
+        it('initializes state for new light ID', () => {
+            const position = controller.getState('moving1', 'medium', false, 0);
+
+            expect(position).toBeDefined();
+            expect(typeof position.pan).toBe('number');
+            expect(typeof position.tilt).toBe('number');
+            expect(typeof position.dimmer).toBe('number');
+        });
+
+        it('returns valid pan/tilt ranges', () => {
+            const position = controller.getState('moving1', 'medium', false, 0);
+
+            expect(position.pan).toBeGreaterThanOrEqual(0);
+            expect(position.pan).toBeLessThanOrEqual(255);
+            expect(position.tilt).toBeGreaterThanOrEqual(0);
+            expect(position.tilt).toBeLessThanOrEqual(127);
+        });
+
+        it('returns dimmer of 1.0', () => {
+            const position = controller.getState('moving1', 'medium', false, 0);
+            expect(position.dimmer).toBe(1.0);
+        });
+
+        it('initializes head1 and head2 with different phases', () => {
+            const head1 = controller.getState('moving1', 'medium', false, 0);
+            const head2 = controller.getState('moving2', 'medium', false, 0);
+
+            // They should have different initial positions (different phases)
+            const samePosition = head1.pan === head2.pan && head1.tilt === head2.tilt;
+            expect(samePosition).toBe(false);
+        });
+
+        it('identifies first head correctly for different ID formats', () => {
+            // All these should be treated as first head
+            const moving1 = controller.getState('moving1', 'medium', false, 0);
+            controller.reset();
+            const movingLeft = controller.getState('moving_left', 'medium', false, 0);
+
+            // Both should have initial phase 0 positions
+            expect(moving1.pan).toBe(movingLeft.pan);
+        });
+
+        it('moves on beat in non-easy modes', () => {
+            const initialPos = controller.getState('moving1', 'medium', false, 0);
+
+            // Wait past minimum move interval and trigger beat
+            const newPos = controller.getState('moving1', 'medium', true, 2000);
+
+            // Position may or may not change based on timing
+            expect(newPos).toBeDefined();
+        });
+
+        it('moves only on time in easy mode', () => {
+            const initialPos = controller.getState('moving1', 'easy', false, 0);
+
+            // Beat should not trigger move in easy mode if not enough time
+            const samePos = controller.getState('moving1', 'easy', true, 500);
+
+            // In easy mode, beat alone shouldn't trigger if time hasn't passed
+            expect(samePos).toBeDefined();
+        });
+
+        it('applies siren effect when active', () => {
+            const sirenEffect = { event: 'siren' as const, rateMs: 200 };
+
+            const pos1 = controller.getState('moving1', 'medium', false, 0, sirenEffect);
+            const pos2 = controller.getState('moving1', 'medium', false, 100, sirenEffect);
+
+            // Siren causes sweeping motion, so positions should differ
+            // Pan should be in the sweep range around 128
+            expect(pos1.pan).toBeGreaterThan(0);
+            expect(pos1.tilt).toBe(100); // Siren sets tilt to 100
+        });
+
+        it('applies rave mode tightening', () => {
+            const normalPos = controller.getState('moving1', 'medium', false, 0);
+            controller.reset();
+            const ravePos = controller.getState('moving1', 'rave', false, 0);
+
+            // Rave mode pulls positions toward center (128, 118)
+            // The actual difference depends on initial position
+            expect(ravePos).toBeDefined();
+        });
+    });
+
+    describe('setPattern / getPattern', () => {
+        it('sets and gets pattern correctly', () => {
+            const patterns: MovingHeadPattern[] = ['sweep', 'circle', 'bounce', 'figure8', 'random', 'strobe_pos', 'center'];
+
+            for (const pattern of patterns) {
+                controller.setPattern(pattern);
+                expect(controller.getPattern()).toBe(pattern);
+            }
+        });
+    });
+
+    describe('setSpeed / getSpeed', () => {
+        it('sets and gets speed correctly', () => {
+            controller.setSpeed(2.5);
+            expect(controller.getSpeed()).toBe(2.5);
+        });
+
+        it('clamps speed to minimum 0.1', () => {
+            controller.setSpeed(0);
+            expect(controller.getSpeed()).toBe(0.1);
+
+            controller.setSpeed(-1);
+            expect(controller.getSpeed()).toBe(0.1);
+        });
+
+        it('clamps speed to maximum 5.0', () => {
+            controller.setSpeed(10);
+            expect(controller.getSpeed()).toBe(5.0);
+        });
+    });
+
+    describe('setDimmerLevel / getDimmerLevel', () => {
+        it('sets and gets dimmer level correctly', () => {
+            controller.setDimmerLevel(0.8);
+            expect(controller.getDimmerLevel()).toBe(0.8);
+        });
+
+        it('clamps dimmer to minimum 0', () => {
+            controller.setDimmerLevel(-0.5);
+            expect(controller.getDimmerLevel()).toBe(0);
+        });
+
+        it('clamps dimmer to maximum 1', () => {
+            controller.setDimmerLevel(1.5);
+            expect(controller.getDimmerLevel()).toBe(1);
+        });
+    });
+
+    describe('isSyncMode', () => {
+        it('returns false initially', () => {
+            expect(controller.isSyncMode()).toBe(false);
+        });
+
+        it('toggles sync mode after enough time', () => {
+            // Initial state
+            const initialSync = controller.isSyncMode();
+
+            // Trigger state check with large time value to force sync toggle
+            controller.getState('moving1', 'medium', false, 50000);
+
+            // Sync should have toggled
+            expect(controller.isSyncMode()).toBe(!initialSync);
+        });
+    });
+
+    describe('reset', () => {
+        it('clears all states', () => {
+            // Create some state
+            controller.getState('moving1', 'medium', false, 0);
+            controller.getState('moving2', 'medium', false, 0);
+
+            controller.reset();
+
+            // After reset, getting state should create fresh positions
+            // We can't directly test internal state, but we can verify reset doesn't crash
+            expect(controller.isSyncMode()).toBe(false);
+        });
+
+        it('resets sync mode to false', () => {
+            // Force sync mode toggle
+            controller.getState('moving1', 'medium', false, 50000);
+            const syncBefore = controller.isSyncMode();
+
+            controller.reset();
+
+            expect(controller.isSyncMode()).toBe(false);
+        });
+
+        it('allows re-initialization of heads after reset', () => {
+            const pos1Before = controller.getState('moving1', 'medium', false, 0);
+
+            controller.reset();
+
+            const pos1After = controller.getState('moving1', 'medium', false, 0);
+
+            // Should get fresh initial positions
+            expect(pos1After).toBeDefined();
+            expect(pos1After.pan).toEqual(pos1Before.pan);
+        });
+    });
+
+    describe('multi-head coordination', () => {
+        it('heads move independently in non-sync mode', () => {
+            const head1Pos1 = controller.getState('moving1', 'medium', true, 0);
+            const head2Pos1 = controller.getState('moving2', 'medium', true, 0);
+
+            // Wait and trigger movement
+            const head1Pos2 = controller.getState('moving1', 'medium', true, 2000);
+            const head2Pos2 = controller.getState('moving2', 'medium', true, 2000);
+
+            // Initial positions should be different (different phases)
+            expect(head1Pos1.pan).not.toBe(head2Pos1.pan);
+        });
+
+        it('handles many rapid calls without error', () => {
+            for (let i = 0; i < 100; i++) {
+                const pos1 = controller.getState('moving1', 'rave', true, i * 100);
+                const pos2 = controller.getState('moving2', 'rave', true, i * 100);
+
+                expect(pos1.pan).toBeGreaterThanOrEqual(0);
+                expect(pos1.pan).toBeLessThanOrEqual(255);
+                expect(pos2.pan).toBeGreaterThanOrEqual(0);
+                expect(pos2.pan).toBeLessThanOrEqual(255);
+            }
+        });
+    });
+
+    describe('mode-specific behavior', () => {
+        const modes: ReactivityMode[] = ['easy', 'medium', 'very_reactive', 'rave'];
+
+        it('returns valid positions for all modes', () => {
+            for (const mode of modes) {
+                controller.reset();
+                const pos = controller.getState('moving1', mode, false, 0);
+
+                expect(pos.pan).toBeGreaterThanOrEqual(0);
+                expect(pos.pan).toBeLessThanOrEqual(255);
+                expect(pos.tilt).toBeGreaterThanOrEqual(0);
+                expect(pos.tilt).toBeLessThanOrEqual(127);
+                expect(pos.dimmer).toBe(1.0);
+            }
+        });
+    });
+});

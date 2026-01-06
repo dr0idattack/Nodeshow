@@ -80,9 +80,76 @@ describe('DMXEngine gating safeguards', () => {
         });
 
         engine.stageChannels('test', { 1: 255 });
-        const result = engine.commitFrame(0);
+        const result = engine.commitFrame(2000);
         expect(result).not.toBeNull();
         expect(result?.appliedChannels[1]).toBe(10);
         expect(result?.stepClamps).toBe(1);
+    });
+
+    it('returns last commit result when no channels are staged', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 255, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 128 });
+        const first = engine.commitFrame(0);
+        const second = engine.commitFrame(50);
+
+        expect(second).toEqual(first);
+        expect(controller.frames).toHaveLength(1);
+    });
+
+    it('clamps invalid DMX values and ignores invalid channel numbers', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 255, verbose: false },
+        });
+
+        engine.stageChannels('test', {
+            0: 255,
+            513: 255,
+            1: Number.NaN,
+            2: -10,
+            3: 300,
+            4: 42.7,
+        });
+        const result = engine.commitFrame(2000);
+
+        expect(result?.appliedChannels[1]).toBe(0);
+        expect(result?.appliedChannels[2]).toBe(0);
+        expect(result?.appliedChannels[3]).toBe(255);
+        expect(result?.appliedChannels[4]).toBe(43);
+        expect(result?.appliedChannels[0]).toBeUndefined();
+        expect(result?.appliedChannels[513]).toBeUndefined();
+    });
+
+    it('does not clamp when step delta is within the limit', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { maxStepPerFrame: 100, minOnMs: 0, minOffMs: 0, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 50 });
+        const result = engine.commitFrame(0);
+
+        expect(result?.appliedChannels[1]).toBe(50);
+        expect(result?.stepClamps).toBe(0);
+    });
+
+    it('reapplies unchanged channels after long intervals', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 255, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 10 });
+        engine.commitFrame(0);
+
+        engine.stageChannels('test', { 2: 0 });
+        const result = engine.commitFrame(2000);
+
+        expect(result?.appliedChannels[1]).toBe(10);
+        expect(controller.frames[1][1]).toBe(10);
     });
 });

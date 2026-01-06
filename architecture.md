@@ -23,14 +23,33 @@ This file is the canonical architecture reference for NodeShow. Keep documentati
 
 ## Core Components (Engines & Controllers)
 
+### Audio Processing
 - `src/audio/AudioAnalyzer.ts`: Real-time audio processing and BPM detection.
 - `src/audio/AudioEventDetector.ts`: AI-powered audio event detection using TensorFlow.js and YAMNet.
+- `src/audio/WebAudioAnalyzer.ts`: Web Audio API analyzer for renderer-side processing.
+
+### Lighting Engine (Modular Architecture)
+The lighting system has been modularized for maintainability:
+
+- `src/engine/ReactivityProfiles.ts`: Mode configurations and profiles for easy/medium/very_reactive/rave modes. Defines intensity boost, smoothing, beat gain, and color blend parameters per mode.
+- `src/engine/ColorManager.ts`: Color utilities including name-to-RGB conversion, HSL conversion, color mixing, weighted blending, per-light variation, and palette management.
+- `src/engine/PatternEngine.ts`: 4-step beat-synced alternating pattern system. Controls on/off cycling of light groups synchronized to beats (0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON).
+- `src/engine/MovingHeadController.ts`: Pan/tilt movement patterns for moving head fixtures. Supports independent and sync modes with beat-synced position changes.
+- `src/engine/EventEffectManager.ts`: Audio event-to-lighting mapping with priority system, cooldowns, and effect application (replace vs overlay modes).
+
+### Legacy/Supporting Components
 - `src/engine/LightShowEngine.ts`: Legacy effect-based engine (par_impact, wash_pulse, etc.).
-- `src/engine/ColorEngine.ts`: Palette selection and color generation.
+- `src/engine/ColorEngine.ts`: Legacy palette selection and color generation.
+
+### DMX Control
 - `src/dmx/DMXEngine.ts`: Per-frame DMX safeguards (min on/off and step clamps).
 - `src/dmx/DMXController.ts`: Hardware abstraction and channel routing.
 - `src/dmx/SerialDMXDriver.ts`: Custom DMX512 serial driver for FT232RNL+MAX485 hardware.
+
+### Video & Visualization
 - `src/video/VideoController.ts`: Visualization and video playback logic.
+
+### Configuration
 - `src/managers/ConfigManager.ts`: JSON configuration I/O and defaults.
 
 ## Configuration System
@@ -98,11 +117,68 @@ Wash (Wall Washer 24x3W, 7-channel):
 - CH6: Macro / Auto Program
 - CH7: Speed / Time
 
+## Modular Lighting Engine Architecture
+
+The lighting engine has been refactored into focused, single-responsibility modules:
+
+```
+LightShowService (orchestrator)
+    ├── ReactivityProfiles    # Mode configurations
+    ├── ColorManager          # Color utilities & mixing
+    ├── PatternEngine         # Beat-synced patterns
+    ├── MovingHeadController  # Pan/tilt control
+    └── EventEffectManager    # Audio event effects
+```
+
+### Module Responsibilities
+
+| Module | Responsibility | Key Exports |
+|--------|---------------|-------------|
+| `ReactivityProfiles` | Mode configs for easy/medium/reactive/rave | `getReactivityProfile()`, `MODE_CONFIGS`, `normalizeReactivityMode()` |
+| `ColorManager` | Color operations, palette management | `mixColors()`, `hslToRgb()`, `getColorFromName()`, `pickAccentColor()` |
+| `PatternEngine` | 4-step beat pattern logic | `advancePatternOnBeat()`, `getFixtureDimLevel()`, `updateGroupPatterns()` |
+| `MovingHeadController` | Pan/tilt position sequences | `getState()`, `setPattern()`, sync mode toggle |
+| `EventEffectManager` | Audio event → lighting effects | `processEvents()`, `getActiveEffect()`, `applyEffect()` |
+
+### Data Flow
+
+```
+Audio Features → LightShowService
+                      │
+    ┌─────────────────┼─────────────────┐
+    ↓                 ↓                 ↓
+PatternEngine   ColorManager    EventEffectManager
+    │                 │                 │
+    └─────────────────┼─────────────────┘
+                      ↓
+            Per-Light Targets
+                      ↓
+                DMXEngine
+                      ↓
+              DMXController
+```
+
+### Extension Points
+
+To add new reactivity modes:
+1. Add mode to `ReactivityMode` type in `ReactivityProfiles.ts`
+2. Add config to `MODE_CONFIGS`
+3. Add profile in `getReactivityProfile()`
+
+To add new audio events:
+1. Add event type to `AudioEventType` in `AudioEventDetector.ts`
+2. Add response in `getEventResponses()` in `EventEffectManager.ts`
+
+To add new color palettes:
+1. Add colors to `COLOR_MAP` in `ColorManager.ts`
+2. Update `ACCENT_CANDIDATES` if needed
+
 ## Development Notes
 
 - Use `./start.sh` for a full bootstrap.
 - `LightShowService` is the active lighting runtime; `LightShowEngine` is legacy.
 - Avoid altering BPM logic in `src/audio/AudioAnalyzer.ts` without explicit request.
+- New lighting features should use the modular engines rather than adding to `LightShowService` directly.
 
 ## AI Audio Intelligence (Implemented)
 

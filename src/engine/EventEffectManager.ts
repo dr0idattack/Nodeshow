@@ -1,0 +1,316 @@
+/**
+ * EventEffectManager - Manages audio event-driven lighting effects
+ *
+ * Handles:
+ * - Event response definitions (siren, bass drop, vocal, impact, etc.)
+ * - Active effect lifecycle (creation, expiration, cleanup)
+ * - Effect application with priority system
+ * - Cooldown management to prevent rapid re-triggering
+ */
+
+import { AudioEvent, AudioEventType } from '../audio/AudioEventDetector';
+import { ColorRGB, mixColors, clamp01 } from './ColorManager';
+
+export type LightGroupName = 'wash' | 'par' | 'movingHead' | 'accent';
+
+export interface EventEffect {
+    event: AudioEventType;
+    priority: number;
+    until: number;
+    applyTo: LightGroupName | 'all';
+    mode: 'replace' | 'overlay';
+    intensity: number;
+    color: ColorRGB;
+    altColor?: ColorRGB;
+    rateMs?: number;
+}
+
+export interface EventResponse {
+    priority: number;
+    durationMs: number;
+    cooldownMs: number;
+    applyTo: LightGroupName | 'all';
+    mode: 'replace' | 'overlay';
+    intensity: number;
+    color: ColorRGB;
+    altColor?: ColorRGB;
+    rateMs?: number;
+}
+
+/**
+ * Get the predefined responses for an audio event type.
+ */
+export function getEventResponses(eventType: AudioEventType): EventResponse[] {
+    switch (eventType) {
+        case 'siren':
+            return [
+                {
+                    priority: 90,
+                    durationMs: 2000,
+                    cooldownMs: 0,
+                    applyTo: 'par',
+                    mode: 'replace',
+                    intensity: 1,
+                    color: { r: 1, g: 0, b: 0 },
+                    altColor: { r: 0, g: 0, b: 1 },
+                    rateMs: 200,
+                },
+            ];
+        case 'bass_drop':
+            return [
+                {
+                    priority: 100,
+                    durationMs: 450,
+                    cooldownMs: 300,
+                    applyTo: 'all',
+                    mode: 'replace',
+                    intensity: 1,
+                    color: { r: 1, g: 1, b: 1 },
+                },
+            ];
+        case 'impact':
+            return [
+                {
+                    priority: 95,
+                    durationMs: 180,
+                    cooldownMs: 150,
+                    applyTo: 'all',
+                    mode: 'replace',
+                    intensity: 1,
+                    color: { r: 1, g: 1, b: 1 },
+                },
+            ];
+        case 'applause':
+            return [
+                {
+                    priority: 70,
+                    durationMs: 1500,
+                    cooldownMs: 500,
+                    applyTo: 'wash',
+                    mode: 'overlay',
+                    intensity: 0.85,
+                    color: { r: 0, g: 1, b: 1 },
+                    altColor: { r: 1, g: 0, b: 1 },
+                    rateMs: 180,
+                },
+            ];
+        case 'vocal_start':
+            return [
+                {
+                    priority: 60,
+                    durationMs: 2000,
+                    cooldownMs: 500,
+                    applyTo: 'movingHead',
+                    mode: 'overlay',
+                    intensity: 0.9,
+                    color: { r: 1, g: 1, b: 1 },
+                },
+                {
+                    priority: 58,
+                    durationMs: 2000,
+                    cooldownMs: 500,
+                    applyTo: 'wash',
+                    mode: 'overlay',
+                    intensity: 0.35,
+                    color: { r: 0.2, g: 0.3, b: 0.5 },
+                },
+            ];
+        case 'vocal_end':
+            return [
+                {
+                    priority: 55,
+                    durationMs: 2500,
+                    cooldownMs: 500,
+                    applyTo: 'wash',
+                    mode: 'overlay',
+                    intensity: 0.3,
+                    color: { r: 0.1, g: 0.3, b: 0.6 },
+                },
+            ];
+        case 'build_up':
+            return [
+                {
+                    priority: 55,
+                    durationMs: 2000,
+                    cooldownMs: 1000,
+                    applyTo: 'all',
+                    mode: 'overlay',
+                    intensity: 0.8,
+                    color: { r: 1, g: 0.6, b: 0 },
+                },
+            ];
+        case 'silence':
+            return [
+                {
+                    priority: 65,
+                    durationMs: 4000,
+                    cooldownMs: 1000,
+                    applyTo: 'all',
+                    mode: 'replace',
+                    intensity: 0.2,
+                    color: { r: 0.02, g: 0.08, b: 0.18 },
+                },
+            ];
+        default:
+            return [];
+    }
+}
+
+export class EventEffectManager {
+    private activeEffects: EventEffect[] = [];
+    private cooldowns: Partial<Record<AudioEventType, number>> = {};
+
+    /**
+     * Process incoming audio events and create active effects.
+     */
+    processEvents(events: AudioEvent[]): void {
+        if (events.length === 0) {
+            return;
+        }
+
+        const now = Date.now();
+
+        for (const event of events) {
+            const responses = getEventResponses(event.type);
+            if (responses.length === 0) {
+                continue;
+            }
+
+            // Check cooldown
+            const lastTriggered = this.cooldowns[event.type] ?? 0;
+            const maxCooldown = responses.reduce((max, r) => Math.max(max, r.cooldownMs), 0);
+            if (maxCooldown > 0 && now - lastTriggered < maxCooldown) {
+                continue;
+            }
+
+            this.cooldowns[event.type] = now;
+
+            // Create or update effects
+            for (const response of responses) {
+                const until = now + response.durationMs;
+                const existing = this.activeEffects.find(
+                    (effect) => effect.event === event.type && effect.applyTo === response.applyTo,
+                );
+
+                if (existing) {
+                    existing.until = Math.max(existing.until, until);
+                    existing.priority = response.priority;
+                    existing.mode = response.mode;
+                    existing.intensity = response.intensity;
+                    existing.color = response.color;
+                    existing.altColor = response.altColor;
+                    existing.rateMs = response.rateMs;
+                } else {
+                    this.activeEffects.push({
+                        event: event.type,
+                        until,
+                        priority: response.priority,
+                        applyTo: response.applyTo,
+                        mode: response.mode,
+                        intensity: response.intensity,
+                        color: response.color,
+                        altColor: response.altColor,
+                        rateMs: response.rateMs,
+                    });
+                }
+            }
+        }
+    }
+
+    /**
+     * Remove expired effects.
+     */
+    pruneExpired(now: number = Date.now()): void {
+        this.activeEffects = this.activeEffects.filter((effect) => effect.until > now);
+    }
+
+    /**
+     * Get the highest priority active effect for a light group.
+     */
+    getActiveEffect(groupName: LightGroupName, now: number = Date.now()): EventEffect | null {
+        this.pruneExpired(now);
+
+        const candidates = this.activeEffects.filter(
+            (effect) => effect.applyTo === 'all' || effect.applyTo === groupName,
+        );
+
+        if (candidates.length === 0) {
+            return null;
+        }
+
+        candidates.sort((a, b) => b.priority - a.priority);
+        return candidates[0];
+    }
+
+    /**
+     * Get an active effect by event type.
+     */
+    getActiveEffectByType(eventType: AudioEventType, now: number = Date.now()): EventEffect | null {
+        this.pruneExpired(now);
+
+        const candidates = this.activeEffects.filter((effect) => effect.event === eventType);
+
+        if (candidates.length === 0) {
+            return null;
+        }
+
+        candidates.sort((a, b) => b.priority - a.priority);
+        return candidates[0];
+    }
+
+    /**
+     * Apply an event effect to base color and intensity.
+     */
+    applyEffect(
+        effect: EventEffect,
+        now: number,
+        baseColor: ColorRGB,
+        baseIntensity: number,
+    ): { color: ColorRGB; intensity: number } {
+        let overrideColor = effect.color;
+
+        // Alternate between color and altColor if configured
+        if (effect.altColor && effect.rateMs) {
+            const phase = Math.floor(now / effect.rateMs) % 2;
+            overrideColor = phase === 0 ? effect.color : effect.altColor;
+        }
+
+        if (effect.mode === 'replace') {
+            return {
+                color: overrideColor,
+                intensity: clamp01(effect.intensity),
+            };
+        }
+
+        // Overlay mode: blend with base
+        const mixedColor = mixColors(baseColor, overrideColor, 0.55);
+        const overlayBlend = 0.35;
+        const blendedIntensity = clamp01(
+            baseIntensity * (1 - overlayBlend) + effect.intensity * overlayBlend,
+        );
+
+        return { color: mixedColor, intensity: blendedIntensity };
+    }
+
+    /**
+     * Check if there are any active effects.
+     */
+    hasActiveEffects(): boolean {
+        return this.activeEffects.length > 0;
+    }
+
+    /**
+     * Get count of active effects.
+     */
+    getActiveEffectCount(): number {
+        return this.activeEffects.length;
+    }
+
+    /**
+     * Reset all active effects and cooldowns.
+     */
+    reset(): void {
+        this.activeEffects = [];
+        this.cooldowns = {};
+    }
+}

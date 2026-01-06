@@ -5,11 +5,11 @@
     "beat_threshold": 0.1,
     "input_device": "default",
     "ultra_low_latency": false,
-    "beat_sensitivity": 1.4
+    "beat_sensitivity": 0.8
   },
   "dmx": {
     "port": "/dev/tty.usbserial-*",
-    "simulate_mode": true,
+    "simulate_mode": false,
     "universe_size": 512
   },
   "vlc": {
@@ -37,11 +37,11 @@
       "silence"
     ],
     "thresholds": {
-      "siren_confidence": 0.7,
-      "vocal_confidence": 0.6,
-      "applause_confidence": 0.65,
-      "impact_confidence": 0.7,
-      "bass_drop_multiplier": 3,
+      "siren_confidence": 0.4,
+      "vocal_confidence": 0.4,
+      "applause_confidence": 0.4,
+      "impact_confidence": 0.4,
+      "bass_drop_multiplier": 2,
       "build_up_duration": 4000,
       "silence_threshold": 0.05,
       "silence_duration": 2000
@@ -77,7 +77,7 @@
     "auto_save": true
   },
   "silence": {
-    "threshold": 0.12,
-    "duration": 10
+    "threshold": 0.01,
+    "duration": 5.5
   }
 }

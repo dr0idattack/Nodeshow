@@ -8,6 +8,7 @@ export default defineConfig({
                 'src/dmx/DMXEngine.ts',
                 'src/engine/**/*.ts',
                 'src/services/LightShowService.ts',
+                'src/video/**/*.ts',
             ],
             exclude: [
                 'src/**/*.d.ts',

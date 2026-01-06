@@ -48,6 +48,16 @@ npm start
 - `npm run format:fix` - Apply Prettier formatting
 - `npx tsc --noEmit` - Type check without emitting files
 
+### Contributing
+
+- Use feature branches and open PRs into `main`.
+- Run `npm run build`, `npm test`, and `npm run lint` before opening a PR.
+- Keep the repo root clean: do not commit logs, coverage output, or `dist/`.
+
+### Support
+
+If NodeShow helps your shows, consider supporting ongoing development. Sponsorship links are listed in the GitHub Sponsors panel (coming soon).
+
 ## Quick Start Guide
 
 1. **Start the Application**: Run `npm start`
@@ -177,23 +187,39 @@ nodeshow/
 │   ├── preload.ts                   # IPC bridge script
 │   ├── audio/
 │   │   ├── AudioAnalyzer.ts         # Real-time audio processing
-│   │   └── AudioEventDetector.ts    # AI audio event detection (TensorFlow.js + YAMNet)
+│   │   ├── AudioEventDetector.ts    # AI audio event detection (TensorFlow.js + YAMNet)
+│   │   └── WebAudioAnalyzer.ts      # Web Audio API analyzer (renderer)
 │   ├── dmx/
 │   │   ├── DMXController.ts         # Hardware abstraction
-│   │   ├── DMXEngine.ts             # DMX protocol engine
-│   │   └── SerialDMXDriver.ts       # Custom FTDI driver
+│   │   ├── DMXEngine.ts             # DMX protocol engine with gating
+│   │   └── SerialDMXDriver.ts       # Custom FTDI DMX512 driver
 │   ├── engine/
-│   │   ├── LightShowEngine.ts       # Core lighting effects
-│   │   └── ColorEngine.ts           # Color management
+│   │   ├── ColorEngine.ts           # Legacy color palette generation
+│   │   ├── ColorManager.ts          # Color utilities, mixing, HSL conversion
+│   │   ├── EventEffectManager.ts    # Audio event → lighting effect mapping
+│   │   ├── LightShowEngine.ts       # Legacy effect-based engine
+│   │   ├── MovingHeadController.ts  # Pan/tilt patterns, sync mode control
+│   │   ├── PatternEngine.ts         # 4-step beat-synced alternating patterns
+│   │   └── ReactivityProfiles.ts    # Mode configs (easy/medium/reactive/rave)
 │   ├── services/
-│   │   ├── AudioService.ts          # Audio service layer
-│   │   ├── LightShowService.ts      # Lighting orchestration + AI event responses
-│   │   └── VideoPlayerService.ts    # Video control
+│   │   ├── AudioService.ts          # Audio IPC coordination
+│   │   ├── LightShowService.ts      # Main lighting orchestration
+│   │   └── VideoPlayerService.ts    # Video playback control
 │   ├── managers/
-│   │   └── ConfigManager.ts         # Configuration handling
-│   └── video/
-│       └── VideoController.ts       # Video playback
+│   │   └── ConfigManager.ts         # JSON configuration I/O
+│   ├── video/
+│   │   └── VideoController.ts       # Video + visualization rendering
+│   └── types/                       # TypeScript type definitions
+├── renderer/
+│   ├── main.js                      # UI controller (renderer process)
+│   ├── VisualizationController.js   # Canvas visualization modes
+│   └── WebAudioAnalyzer.js          # Browser Web Audio API
 ├── config/                          # JSON configuration files
+│   ├── settings.json                # System settings + AI config
+│   ├── songs.json                   # Song library
+│   ├── lights.json                  # DMX fixture definitions
+│   └── dmx_engine.json              # DMX gating parameters
+├── tests/                           # Vitest test suite
 ├── dist/                            # Compiled JavaScript (generated)
 ├── package.json                     # Dependencies and scripts
 └── tsconfig.json                    # TypeScript configuration
