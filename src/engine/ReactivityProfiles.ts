@@ -255,9 +255,9 @@ export function getMovingHeadSpeedMultiplier(mode: ReactivityMode): number {
 export function getMovingHeadHoldMs(mode: ReactivityMode): number {
     switch (mode) {
         case 'easy':
-            return 3200;
+            return 4500;
         case 'medium':
-            return 3000;
+            return 3800;
         case 'very_reactive':
             return 2000;
         case 'rave':
