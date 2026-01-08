@@ -121,7 +121,7 @@ export class LightShowService {
         };
     } = {};
     private activePalette: SongPalette | null = null;
-    private currentReactivityMode: ReactivityMode = 'medium';
+    private currentReactivityMode: ReactivityMode = 'easy';
     private beatEnvelopeValue = 1;
     private beatEnvelopeLastUpdate = 0;
 
@@ -514,7 +514,7 @@ export class LightShowService {
     ): ColorRGB | null {
         if (now >= this.beatRandomExpiry) {
             this.beatRandomOverrides = {};
-            this.beatRandomExpiry = now + this.getBeatIntervalMs(this.previousTempo || 120);
+            this.beatRandomExpiry = now + this.getBeatIntervalMs(this.previousTempo || 50);
         }
 
         const { isWash, isEasyMode, lightShouldBeOn } = options;
@@ -645,8 +645,19 @@ export class LightShowService {
         this.startupWarmupStart = initTime;
         this.startupWarmupUntil = initTime + this.startupWarmupDurationMs;
         this.songConfigChangeTime = initTime;
+
+        // Set default startup config: easy reactivity with slow rainbow color cycling
+        if (!this.currentSongConfig) {
+            this.currentSongConfig = {
+                reactivity_mode: 'easy',
+                color_bias: 'blue',
+                secondary_color_bias: 'white',
+                random_color_percentage: 60, // Rainbow cycling through colors
+            };
+        }
+
         const initPalette = this.resolveSongPalette();
-        const initMode = normalizeReactivityMode(this.currentSongConfig?.reactivity_mode ?? 'medium');
+        const initMode = normalizeReactivityMode(this.currentSongConfig?.reactivity_mode ?? 'easy');
         this.currentReactivityMode = initMode;
         this.activePalette = initPalette;
         this.patternEngine.resetGroupPatterns(initTime, initPalette, initMode);
@@ -658,8 +669,8 @@ export class LightShowService {
             for (const lightId of Object.keys(lightsConfig.lights)) {
                 const light = lightsConfig.lights[lightId];
                 if (light?.channels) {
-                    // Initialize dimmer to 65% (166/255), RGB to mid values
-                    if (light.channels.dimmer) this.previousChannelValues[light.channels.dimmer] = 166;
+                    // Initialize dimmer to ~63% (160/255), RGB to mid values
+                    if (light.channels.dimmer) this.previousChannelValues[light.channels.dimmer] = 160;
                     if (light.channels.red) this.previousChannelValues[light.channels.red] = 128;
                     if (light.channels.green) this.previousChannelValues[light.channels.green] = 64;
                     if (light.channels.blue) this.previousChannelValues[light.channels.blue] = 128;
@@ -679,7 +690,7 @@ export class LightShowService {
                 const light = lightsConfig.lights[lightId];
                 if (light?.channels) {
                     const initialChannels: { [channel: number]: number } = {};
-                    if (light.channels.dimmer) initialChannels[light.channels.dimmer] = 166;
+                    if (light.channels.dimmer) initialChannels[light.channels.dimmer] = 160;
                     if (light.channels.red) initialChannels[light.channels.red] = 128;
                     if (light.channels.green) initialChannels[light.channels.green] = 64;
                     if (light.channels.blue) initialChannels[light.channels.blue] = 128;
@@ -703,7 +714,7 @@ export class LightShowService {
             this.debugFrameCount++;
 
             let musicInfo: MusicData = {
-                tempo: this.previousTempo || 120,
+                tempo: this.previousTempo || 50,
                 energy: 0,
                 frequencies: { bass: 0, mid: 0, treble: 0 },
                 beat_detected: false,
@@ -771,7 +782,7 @@ export class LightShowService {
                 ? 'easy'
                 : normalizeReactivityMode(reactivityModeRaw);
             const profile = getReactivityProfile(normalizedMode);
-            const tempo = musicInfo.tempo || this.previousTempo || 120;
+            const tempo = musicInfo.tempo || this.previousTempo || 50;
             const isStartup = now < this.startupWarmupUntil;
             const beatDetected = !isStartup && Boolean(musicInfo.beat_detected);
             const beatGainScale =
