@@ -8,7 +8,7 @@
  * - rave: Maximum intensity, rapid changes
  */
 
-export type ReactivityMode = 'easy' | 'medium' | 'very_reactive' | 'rave';
+export type ReactivityMode = 'easy' | 'medium' | 'very_reactive' | 'rave' | 'raw';
 
 export interface ReactivityProfile {
     intensityBoost: number;
@@ -51,11 +51,11 @@ export interface ModeConfig {
  */
 export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
     easy: {
-        beatsPerStep: 4,
+        beatsPerStep: 2,  // Faster alternation (was 4)
         washOnDim: 1.0,
         washOffDimFloor: 1.0,
         parOnDim: 1.0,
-        parOffDimFloor: 0.0,
+        parOffDimFloor: 0.15,  // Don't go fully off, just dim (was 0.0)
         mhBaseDim: 1.0,
         mhBeatsPerMove: 14,
         mhMoveRange: 1.0,
@@ -67,7 +67,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         washOnDim: 1.0,
         washOffDimFloor: 1.0,
         parOnDim: 1.0,
-        parOffDimFloor: 0.0,
+        parOffDimFloor: 0.1,  // Don't go fully off (was 0.0)
         mhBaseDim: 1.0,
         mhBeatsPerMove: 10,
         mhMoveRange: 1.0,
@@ -77,26 +77,40 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
     very_reactive: {
         beatsPerStep: 1,
         washOnDim: 1.0,
-        washOffDimFloor: 1.0,
+        washOffDimFloor: 0.25,  // Washes now alternate (was 1.0)
         parOnDim: 1.0,
-        parOffDimFloor: 0.0,
+        parOffDimFloor: 0.05,   // PARs go dimmer (was 0.0)
         mhBaseDim: 1.0,
         mhBeatsPerMove: 4,
         mhMoveRange: 1.0,
         colorChangeFrequency: 1,
-        randomColorChance: 0.18,
+        randomColorChance: 0.35,  // More color variety (was 0.18)
     },
     rave: {
         beatsPerStep: 1,
         washOnDim: 1.0,
-        washOffDimFloor: 1.0,
+        washOffDimFloor: 0.15,  // Washes alternate more dramatically (was 1.0)
         parOnDim: 1.0,
         parOffDimFloor: 0.0,
         mhBaseDim: 1.0,
-        mhBeatsPerMove: 4,
+        mhBeatsPerMove: 2,      // Faster moving head changes (was 4)
         mhMoveRange: 1.0,
         colorChangeFrequency: 1,
-        randomColorChance: 0.7,
+        randomColorChance: 0.8,  // More color chaos (was 0.7)
+    },
+    raw: {
+        // Raw mode: Pure frequency-driven, no beat patterns
+        // Bass → Washes, Mids → Moving Heads, Treble → PARs
+        beatsPerStep: 0,        // Disabled - frequency driven instead
+        washOnDim: 1.0,
+        washOffDimFloor: 0.1,   // Minimum wash level
+        parOnDim: 1.0,
+        parOffDimFloor: 0.1,    // Minimum PAR level
+        mhBaseDim: 1.0,
+        mhBeatsPerMove: 8,      // Slower, frequency-driven movement
+        mhMoveRange: 1.0,
+        colorChangeFrequency: 0, // Disabled - frequency driven colors
+        randomColorChance: 0.0,  // No random - frequency determines color
     },
 };
 
@@ -172,6 +186,30 @@ export function getReactivityProfile(mode: ReactivityMode): ReactivityProfile {
                 accentMixInit: 0.92,
                 channelSmoothingMultiplier: 2.0,
             };
+        case 'raw':
+            // Raw mode: Pure frequency-driven, smooth and organic
+            // Bass → Washes, Mids → Moving Heads, Treble → PARs
+            return {
+                intensityBoost: 1.0,
+                intensitySmoothing: 0.70,   // Smooth transitions, not spastic
+                beatGain: 0.5,              // Minimal beat response
+                washBaseSwing: 0.15,
+                washMotion: 0.04,
+                washBeatImpact: 0.1,        // Low beat impact - frequency driven
+                washBlendResponse: 0.25,    // Smooth color blending
+                parMotion: 0.04,
+                parBeatImpact: 0.1,
+                parBlendResponse: 0.25,
+                accentProbabilityBase: 0.0, // No random accents
+                accentProbabilityBeat: 0.0,
+                accentStrengthBase: 0.0,
+                accentStrengthGain: 0.0,
+                accentDecay: 0.0,
+                washAccentMixMax: 0.0,
+                parAccentMixMax: 0.0,
+                accentMixInit: 0.0,
+                channelSmoothingMultiplier: 0.8, // Smooth channel changes
+            };
         case 'medium':
         default:
             return {
@@ -207,6 +245,7 @@ export function normalizeReactivityMode(mode?: string | null): ReactivityMode {
         case 'medium':
         case 'very_reactive':
         case 'rave':
+        case 'raw':
             return mode;
         default:
             return 'medium';
@@ -226,6 +265,8 @@ export function getMovingHeadIntensityBoost(mode: ReactivityMode): number {
             return 1.8;
         case 'rave':
             return 2.5;
+        case 'raw':
+            return 1.0;  // Frequency-driven, no boost
         default:
             return 1.3;
     }
@@ -244,6 +285,8 @@ export function getMovingHeadSpeedMultiplier(mode: ReactivityMode): number {
             return 1.5;
         case 'rave':
             return 1.9;
+        case 'raw':
+            return 0.7;  // Slow, smooth movement driven by mids
         default:
             return 1.0;
     }
@@ -262,6 +305,8 @@ export function getMovingHeadHoldMs(mode: ReactivityMode): number {
             return 2000;
         case 'rave':
             return 800;
+        case 'raw':
+            return 4000;  // Smooth, mid-frequency driven movement
         default:
             return 2200;
     }

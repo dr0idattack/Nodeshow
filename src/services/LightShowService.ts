@@ -35,7 +35,7 @@ interface SongConfig {
     secondary_color_bias?: string;
     random_color_percentage?: number;
     intensity?: number;
-    reactivity_mode?: 'easy' | 'medium' | 'very_reactive' | 'rave';
+    reactivity_mode?: 'easy' | 'medium' | 'very_reactive' | 'rave' | 'raw';
 }
 
 interface VisualizationSnapshot {
@@ -127,6 +127,11 @@ export class LightShowService {
 
     // Beat-alternating pattern state
     private beatAlternateState = 0; // 0 or 1 for alternating beat pattern
+
+    // Raw mode frequency mapping rotation
+    private rawModeRotation = 0;  // 0, 1, or 2 - which frequency each fixture monitors
+    private rawModeLastRotationTime = 0;
+    private readonly rawModeRotationIntervalMs = 45000;  // Rotate every 45 seconds
     private lastBeatDetected = false;
     private colorCycleIndex = 0; // 0=primary/secondary, 1=secondary/primary, 2=random colors
     private colorCycleChangeTime = 0;
@@ -430,6 +435,107 @@ export class LightShowService {
 
     private computeAlternatingFactor(index: number, spacing: number): number {
         return 0.5 + 0.5 * Math.sin(2 * Math.PI * (this.alternatingPhase + index * spacing));
+    }
+
+    /**
+     * RAW MODE: Get which frequency band a fixture should monitor based on rotation.
+     * Rotation cycles every 45 seconds so fixtures get variety.
+     */
+    private getRawModeFrequencyForFixture(
+        fixtureType: 'wash' | 'par' | 'movingHead',
+        frequencies: { bass: number; mid: number; treble: number },
+    ): { primary: number; secondary: number; hueBase: number } {
+        // Base mapping (rotation 0): wash=bass, par=treble, movingHead=mid
+        // Rotation 1: wash=mid, par=bass, movingHead=treble
+        // Rotation 2: wash=treble, par=mid, movingHead=bass
+        const freqArray = [frequencies.bass, frequencies.mid, frequencies.treble];
+        const hueBaseArray = [0, 120, 220];  // Red, Green, Blue base hues
+
+        let fixtureIndex: number;
+        switch (fixtureType) {
+            case 'wash': fixtureIndex = 0; break;
+            case 'par': fixtureIndex = 2; break;
+            case 'movingHead': fixtureIndex = 1; break;
+        }
+
+        // Rotate the mapping
+        const mappedIndex = (fixtureIndex + this.rawModeRotation) % 3;
+        const secondaryIndex = (mappedIndex + 1) % 3;
+
+        return {
+            primary: freqArray[mappedIndex],
+            secondary: freqArray[secondaryIndex],
+            hueBase: hueBaseArray[mappedIndex],
+        };
+    }
+
+    /**
+     * RAW MODE: Compute color based on frequency balance.
+     * Fixture-to-frequency mapping rotates every 45 seconds for variety.
+     */
+    private computeRawModeColor(
+        frequencies: { bass: number; mid: number; treble: number },
+        fixtureType: 'wash' | 'par' | 'movingHead',
+    ): ColorRGB {
+        const { primary, secondary, hueBase } = this.getRawModeFrequencyForFixture(fixtureType, frequencies);
+        const total = frequencies.bass + frequencies.mid + frequencies.treble + 0.001;
+
+        // Hue based on assigned frequency band + variation from secondary
+        let hue = hueBase + (primary * 60) - (secondary * 30);
+
+        // Add some variation based on the frequency balance
+        const dominance = primary / (primary + secondary + 0.001);
+        if (dominance > 0.6) {
+            // Strong dominance - shift hue more dramatically
+            hue += (dominance - 0.5) * 40;
+        }
+
+        // Fixture offset for visual variety between fixture types
+        if (fixtureType === 'par') {
+            hue += 30;
+        } else if (fixtureType === 'movingHead') {
+            hue += 60;
+        }
+
+        hue = ((hue % 360) + 360) % 360;  // Normalize to 0-360
+
+        // HIGH saturation for rich colors (85-100%)
+        const saturation = 85 + total * 15;
+
+        // LOWER lightness for richer, more saturated colors (30-45%)
+        const lightness = 30 + primary * 20;
+
+        return hslToRgb(hue, Math.min(100, saturation), Math.min(50, lightness));
+    }
+
+    /**
+     * RAW MODE: Compute intensity for a fixture based on its assigned frequency.
+     * Mapping rotates every 45 seconds for variety.
+     */
+    private computeRawModeIntensity(
+        frequencies: { bass: number; mid: number; treble: number },
+        fixtureType: 'wash' | 'par' | 'movingHead',
+        minIntensity: number = 0.15,
+    ): number {
+        const { primary, secondary } = this.getRawModeFrequencyForFixture(fixtureType, frequencies);
+
+        // Primary frequency drives intensity, secondary adds some influence
+        const baseIntensity = primary * 0.7 + secondary * 0.2 + 0.1;
+
+        // Ensure minimum intensity so lights don't go fully dark
+        return clamp01(Math.max(minIntensity, baseIntensity));
+    }
+
+    /**
+     * RAW MODE: Update the frequency mapping rotation.
+     * Called from the main loop.
+     */
+    private updateRawModeRotation(now: number): void {
+        if (now - this.rawModeLastRotationTime > this.rawModeRotationIntervalMs) {
+            this.rawModeRotation = (this.rawModeRotation + 1) % 3;
+            this.rawModeLastRotationTime = now;
+            console.log(`[RAW MODE] Rotation changed to ${this.rawModeRotation} - fixtures now monitoring different frequencies`);
+        }
     }
 
     private smoothColor(
@@ -781,6 +887,11 @@ export class LightShowService {
             const normalizedMode: ReactivityMode = this.isInSilenceMode
                 ? 'easy'
                 : normalizeReactivityMode(reactivityModeRaw);
+
+            // Raw mode: update frequency mapping rotation
+            if (normalizedMode === 'raw') {
+                this.updateRawModeRotation(now);
+            }
             const profile = getReactivityProfile(normalizedMode);
             const tempo = musicInfo.tempo || this.previousTempo || 50;
             const isStartup = now < this.startupWarmupUntil;
@@ -950,56 +1061,79 @@ export class LightShowService {
                 }
                 let previousLightIntensity = this.lightIntensitySmoother[lightId];
 
-                // ========== NEW 4-STEP BEAT PATTERN INTENSITY ==========
-                // Pattern: 0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON
-                {
-                    const side = this.getLightSide(lightId);
+                // ========== RAW MODE: Frequency-driven lighting ==========
+                // Bass → Washes, Mids → Moving Heads, Treble → PARs
+                if (normalizedMode === 'raw') {
+                    const fixtureType = isWash ? 'wash' : isPar ? 'par' : 'movingHead';
 
-                    if (isWash || isPar) {
-                        // Get base intensity from 4-step pattern
-                        const fixtureType = isWash ? 'wash' : 'par';
-                        const patternDim = this.patternEngine.getFixtureDimLevel(side, fixtureType, normalizedMode);
+                    // Compute frequency-driven intensity and color
+                    intensity = this.computeRawModeIntensity(envelope, fixtureType, 0.15);
+                    colorTarget = this.computeRawModeColor(envelope, fixtureType);
 
-                        if (isPar) {
-                            // PARs: instant on/off based on pattern - skip all smoothing
-                            intensity = patternDim;
-                            // Force smoother to match so there's no ramping
-                            this.lightIntensitySmoother[lightId] = patternDim;
-                            // Debug: log PAR state changes
-                            if (this.debugFrameCount % 30 === 0) {
-                                console.log(
-                                    `[PAR] ${lightId} side=${side} step=${this.patternEngine.getPatternStep()} dim=${patternDim}`,
-                                );
-                            }
-                        } else {
-                            // Washes: always on, no boosts needed
-                            intensity = patternDim;
-                        }
-                    } else if (isMovingHead) {
-                        // Moving heads use their own state - mostly on with beat bumps
-                        const mhState = this.movingHeadController.getState(
-                            lightId,
-                            normalizedMode,
-                            beatDetected,
-                            now,
-                            activeSirenEffect,
+                    // Smooth intensity changes for organic feel
+                    const smoothFactor = 0.3; // Gentle smoothing
+                    intensity = previousLightIntensity + (intensity - previousLightIntensity) * smoothFactor;
+                    this.lightIntensitySmoother[lightId] = intensity;
+
+                    // Debug logging for raw mode
+                    if (this.debugFrameCount % 60 === 0 && this.verboseLogging) {
+                        console.log(
+                            `[RAW] ${lightId} type=${fixtureType} intensity=${intensity.toFixed(2)} ` +
+                            `bass=${envelope.bass.toFixed(2)} mid=${envelope.mid.toFixed(2)} treble=${envelope.treble.toFixed(2)}`,
                         );
-                        intensity = mhState.dimmer;
-                    } else {
-                        // Fallback for other fixture types
-                        const envelopeBase = envelope.overall * 0.4 + envelope.bass * 0.3;
-                        intensity = clamp01(beatPulse * 0.5 + envelopeBase * 0.5);
                     }
-                }
+                } else {
+                    // ========== STANDARD MODE: 4-STEP BEAT PATTERN INTENSITY ==========
+                    // Pattern: 0=Both ON, 1=Left OFF/Right ON, 2=Both ON, 3=Right OFF/Left ON
+                    {
+                        const side = this.getLightSide(lightId);
 
-                // No smoothing - instant intensity changes
-                intensity = clamp01(intensity);
-                this.lightIntensitySmoother[lightId] = intensity;
+                        if (isWash || isPar) {
+                            // Get base intensity from 4-step pattern
+                            const fixtureType = isWash ? 'wash' : 'par';
+                            const patternDim = this.patternEngine.getFixtureDimLevel(side, fixtureType, normalizedMode);
 
-                // Apply per-light color variation based on random_color_percentage
-                const randomPercent = this.currentSongConfig?.random_color_percentage ?? 0;
-                if (randomPercent > 0) {
-                    colorTarget = varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
+                            if (isPar) {
+                                // PARs: instant on/off based on pattern - skip all smoothing
+                                intensity = patternDim;
+                                // Force smoother to match so there's no ramping
+                                this.lightIntensitySmoother[lightId] = patternDim;
+                                // Debug: log PAR state changes
+                                if (this.debugFrameCount % 30 === 0) {
+                                    console.log(
+                                        `[PAR] ${lightId} side=${side} step=${this.patternEngine.getPatternStep()} dim=${patternDim}`,
+                                    );
+                                }
+                            } else {
+                                // Washes: always on, no boosts needed
+                                intensity = patternDim;
+                            }
+                        } else if (isMovingHead) {
+                            // Moving heads use their own state - mostly on with beat bumps
+                            const mhState = this.movingHeadController.getState(
+                                lightId,
+                                normalizedMode,
+                                beatDetected,
+                                now,
+                                activeSirenEffect,
+                            );
+                            intensity = mhState.dimmer;
+                        } else {
+                            // Fallback for other fixture types
+                            const envelopeBase = envelope.overall * 0.4 + envelope.bass * 0.3;
+                            intensity = clamp01(beatPulse * 0.5 + envelopeBase * 0.5);
+                        }
+                    }
+
+                    // No smoothing - instant intensity changes
+                    intensity = clamp01(intensity);
+                    this.lightIntensitySmoother[lightId] = intensity;
+
+                    // Apply per-light color variation based on random_color_percentage
+                    const randomPercent = this.currentSongConfig?.random_color_percentage ?? 0;
+                    if (randomPercent > 0) {
+                        colorTarget = varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
+                    }
                 }
 
                 if (patternIsOn && accentColor && accentWeight > 0.05) {
@@ -1209,12 +1343,12 @@ export class LightShowService {
                     let finalPan = mhState.pan;
                     let finalTilt = mhState.tilt;
 
-                    // Apply invert settings if configured
+                    // Apply invert settings if configured (full 0-255 range)
                     if (light.pan_invert) {
-                        finalPan = 127 - finalPan;
+                        finalPan = 255 - finalPan;
                     }
                     if (light.tilt_invert) {
-                        finalTilt = 127 - finalTilt;
+                        finalTilt = 255 - finalTilt;
                     }
 
                     this.channelContext[panChannel] = { lightId, component: 'pan', isWash: false };
@@ -1227,7 +1361,7 @@ export class LightShowService {
                         );
                     }
 
-                    // Write 8-bit pan/tilt (0-127 range to avoid strobe trigger)
+                    // Write 8-bit pan/tilt (full 0-255 range for 360° movement)
                     allChannels[panChannel] = finalPan;
                     allChannels[tiltChannel] = finalTilt;
                     this.previousChannelValues[panChannel] = finalPan;

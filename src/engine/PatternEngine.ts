@@ -130,6 +130,7 @@ export class PatternEngine {
 
     /**
      * Get the dimmer level for a fixture based on the 4-step pattern.
+     * Pattern: Both ON, Left dim, Both ON, Right dim (with color changes)
      */
     getFixtureDimLevel(
         side: 'left' | 'right' | 'center',
@@ -148,10 +149,13 @@ export class PatternEngine {
         switch (this.patternStep) {
             case 0:
             case 2:
+                // Both ON
                 return onDim;
             case 1:
+                // Left dim, Right ON
                 return side === 'left' ? offFloor : onDim;
             case 3:
+                // Right dim, Left ON
                 return side === 'right' ? offFloor : onDim;
             default:
                 return onDim;

@@ -31,26 +31,29 @@ export interface EventEffect {
 
 /**
  * Position sequences for sync mode (both heads move together).
+ * Full 360° pan (0-255), wide tilt range (60-180).
  */
 const SYNC_MODE_POSITIONS = {
-    pan: [0, 64, 127, 64, 0, 96, 32, 96],
-    tilt: [100, 120, 100, 110, 100, 115, 105, 115],
+    pan: [0, 64, 128, 192, 255, 192, 128, 64],
+    tilt: [80, 120, 160, 120, 80, 140, 100, 140],
 };
 
 /**
  * Position sequences for head 1 (independent mode).
+ * Full 360° pan sweep, varied tilt positions.
  */
 const HEAD1_POSITIONS = {
-    pan: [0, 32, 64, 96, 127, 96, 64, 32],
-    tilt: [100, 110, 120, 110, 100, 110, 120, 110],
+    pan: [0, 64, 128, 192, 255, 192, 128, 64],
+    tilt: [70, 100, 140, 180, 140, 100, 160, 120],
 };
 
 /**
  * Position sequences for head 2 (independent mode).
+ * Opposite pan direction from head 1, varied tilt.
  */
 const HEAD2_POSITIONS = {
-    pan: [127, 100, 64, 32, 0, 32, 64, 100],
-    tilt: [130, 115, 105, 115, 130, 115, 105, 115],
+    pan: [255, 192, 128, 64, 0, 64, 128, 192],
+    tilt: [180, 140, 100, 70, 100, 140, 120, 160],
 };
 
 const SYNC_TOGGLE_MIN_MS = 15000;
@@ -170,9 +173,9 @@ export class MovingHeadController {
             tilt = Math.round(centerTilt + (tilt - centerTilt) * 0.6);
         }
 
-        // Clamp to safe ranges
+        // Clamp to safe ranges (full 0-255 for both pan and tilt)
         pan = Math.max(0, Math.min(255, Math.round(pan)));
-        tilt = Math.max(0, Math.min(127, Math.round(tilt)));
+        tilt = Math.max(0, Math.min(255, Math.round(tilt)));
 
         return { pan, tilt, dimmer: 1.0 };
     }

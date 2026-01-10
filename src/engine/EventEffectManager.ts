@@ -60,12 +60,12 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
             return [
                 {
                     priority: 100,
-                    durationMs: 450,
-                    cooldownMs: 300,
+                    durationMs: 800,      // Longer flash (was 450)
+                    cooldownMs: 500,      // More cooldown to prevent spam
                     applyTo: 'all',
                     mode: 'replace',
                     intensity: 1,
-                    color: { r: 1, g: 1, b: 1 },
+                    color: { r: 1, g: 1, b: 1 },  // Bright white strobe
                 },
             ];
         case 'impact':
@@ -98,21 +98,21 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
             return [
                 {
                     priority: 60,
-                    durationMs: 2000,
-                    cooldownMs: 500,
+                    durationMs: 3000,
+                    cooldownMs: 1000,
                     applyTo: 'movingHead',
-                    mode: 'overlay',
-                    intensity: 0.9,
-                    color: { r: 1, g: 1, b: 1 },
+                    mode: 'replace',       // Was overlay - now full replace
+                    intensity: 1.0,
+                    color: { r: 1, g: 0.9, b: 0.8 },  // Warm spotlight for vocals
                 },
                 {
                     priority: 58,
-                    durationMs: 2000,
-                    cooldownMs: 500,
+                    durationMs: 3000,
+                    cooldownMs: 1000,
                     applyTo: 'wash',
-                    mode: 'overlay',
-                    intensity: 0.35,
-                    color: { r: 0.2, g: 0.3, b: 0.5 },
+                    mode: 'replace',       // Was overlay
+                    intensity: 0.7,
+                    color: { r: 0.3, g: 0.2, b: 0.5 },  // Purple/blue mood
                 },
             ];
         case 'vocal_end':
@@ -130,13 +130,15 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
         case 'build_up':
             return [
                 {
-                    priority: 55,
-                    durationMs: 2000,
-                    cooldownMs: 1000,
+                    priority: 75,          // Higher priority
+                    durationMs: 4000,      // Longer build (was 2000)
+                    cooldownMs: 2000,
                     applyTo: 'all',
-                    mode: 'overlay',
-                    intensity: 0.8,
-                    color: { r: 1, g: 0.6, b: 0 },
+                    mode: 'replace',       // Was overlay
+                    intensity: 0.9,
+                    color: { r: 1, g: 0.4, b: 0 },  // Orange/amber tension
+                    altColor: { r: 1, g: 0.2, b: 0.1 },  // Pulse to red
+                    rateMs: 300,           // Pulsing effect
                 },
             ];
         case 'silence':
