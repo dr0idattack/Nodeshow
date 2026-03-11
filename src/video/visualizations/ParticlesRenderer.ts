@@ -1,13 +1,13 @@
 /**
- * ParticlesRenderer - 100 dynamic particles with physics
+ * ParticlesRenderer - 120 dynamic particles with physics
  */
 
-import { VisualizationRenderer, VisualizationContext, Particle } from './types';
+import type { VisualizationRenderer, VisualizationContext, Particle } from './types';
 
 export class ParticlesRenderer implements VisualizationRenderer {
     readonly id = 'particles';
     readonly name = 'Particles';
-    readonly description = '100 dynamic particles with physics';
+    readonly description = '120 dynamic particles with physics';
 
     initialize(context: VisualizationContext): void {
         const { width, height, particles } = context;

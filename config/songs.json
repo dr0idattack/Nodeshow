@@ -1,12 +1,12 @@
 {
   "songs": {
     "Just Like Heaven": {
-      "intensity": 210,
+      "intensity": 187,
       "reactivity_mode": "medium",
-      "mic_sensitivity": 0.8,
+      "mic_sensitivity": 1,
       "color_bias": "red",
       "secondary_color_bias": "white",
-      "random_color_percentage": 83,
+      "random_color_percentage": 51,
       "media_mode": "visualization",
       "visualization_mode": "random",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/JustLikeHeaven.mp4",
@@ -29,18 +29,87 @@
       "order": 21
     },
     "Breaking the Law": {
-      "intensity": 201,
-      "reactivity_mode": "rave",
-      "mic_sensitivity": 0.6,
+      "intensity": 175,
+      "reactivity_mode": "raw",
+      "mic_sensitivity": 1,
+      "lyric_triggers_enabled": true,
       "color_bias": "blue",
       "secondary_color_bias": "red",
-      "random_color_percentage": 25,
+      "random_color_percentage": 50,
       "media_mode": "visualization",
       "visualization_mode": "random",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/BreakingTheLaw.mp4",
       "notes": "",
       "artist": "",
-      "order": 16
+      "order": 16,
+      "lyric_trigger_rules": [
+        {
+          "id": "btl-law",
+          "label": "Breaking the law",
+          "keywords": [
+            "law",
+            "breaking",
+            "guilty",
+            "crime",
+            "court"
+          ],
+          "targets": [
+            "par",
+            "wash"
+          ],
+          "mode": "overlay",
+          "intensity": 1,
+          "color": "red",
+          "alt_color": "white",
+          "rate_ms": 120,
+          "duration_ms": 2000,
+          "cooldown_ms": 2500,
+          "priority": 85
+        },
+        {
+          "id": "btl-freedom",
+          "label": "Freedom / rebellion themes",
+          "keywords": [
+            "free",
+            "fight",
+            "rebel",
+            "run",
+            "stand",
+            "rise"
+          ],
+          "targets": [
+            "wash"
+          ],
+          "mode": "overlay",
+          "intensity": 0.85,
+          "color": "blue",
+          "alt_color": "white",
+          "duration_ms": 2500,
+          "cooldown_ms": 3000,
+          "priority": 70
+        },
+        {
+          "id": "btl-scream",
+          "label": "Scream / aggression",
+          "keywords": [
+            "scream",
+            "scream",
+            "shout",
+            "yell",
+            "roar"
+          ],
+          "targets": [
+            "par",
+            "movingHead"
+          ],
+          "mode": "overlay",
+          "intensity": 1,
+          "color": "white",
+          "duration_ms": 1500,
+          "cooldown_ms": 2000,
+          "priority": 80
+        }
+      ]
     },
     "Easy - Yellow": {
       "intensity": 210,
@@ -55,20 +124,6 @@
       "notes": "",
       "artist": "",
       "order": 19
-    },
-    "Reactive - Purple": {
-      "intensity": 201,
-      "reactivity_mode": "very_reactive",
-      "mic_sensitivity": 0.1,
-      "color_bias": "purple",
-      "secondary_color_bias": "white",
-      "random_color_percentage": 50,
-      "media_mode": "visualization",
-      "visualization_mode": "random",
-      "video_path": "",
-      "notes": "",
-      "artist": "",
-      "order": 1
     },
     "Reactive - Green": {
       "intensity": 146,
@@ -110,7 +165,7 @@
       "video_path": "",
       "notes": "",
       "artist": "",
-      "order": 7
+      "order": 4
     },
     "You Wreck Me": {
       "intensity": 196,
@@ -124,7 +179,7 @@
       "video_path": "",
       "notes": "",
       "artist": "",
-      "order": 5
+      "order": 6
     },
     "Dangerous Type": {
       "intensity": 198,
@@ -148,39 +203,98 @@
       "secondary_color_bias": "purple",
       "random_color_percentage": 85,
       "media_mode": "visualization",
-      "visualization_mode": "random",
+      "visualization_mode": "fire",
       "video_path": "",
       "notes": "",
       "artist": "Blur",
-      "order": 4
-    },
-    "Start Me Up": {
-      "intensity": 201,
-      "reactivity_mode": "easy",
-      "mic_sensitivity": 0.8,
-      "color_bias": "red",
-      "secondary_color_bias": "purple",
-      "random_color_percentage": 76,
-      "media_mode": "visualization",
-      "visualization_mode": "random",
-      "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/StartMeUp.mov",
-      "notes": "",
-      "artist": "",
-      "order": 18
+      "order": 5,
+      "lyric_triggers_enabled": true
     },
     "The Walls Came Down": {
-      "intensity": 186,
-      "reactivity_mode": "very_reactive",
+      "intensity": 138,
+      "reactivity_mode": "raw",
       "mic_sensitivity": 1,
+      "lyric_triggers_enabled": true,
       "color_bias": "yellow",
       "secondary_color_bias": "green",
-      "random_color_percentage": 86,
-      "media_mode": "visualization",
+      "random_color_percentage": 69,
+      "media_mode": "video",
       "visualization_mode": "random",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/TheWallsCameDown.mov",
       "notes": "",
       "artist": "",
-      "order": 2
+      "order": 2,
+      "lyric_trigger_cooldown_ms": 100,
+      "lyric_trigger_rules": [
+        {
+          "id": "twcd-walls",
+          "label": "Walls / collapse imagery",
+          "keywords": [
+            "walls",
+            "wall",
+            "down",
+            "fall",
+            "crumble",
+            "crash",
+            "tumble"
+          ],
+          "targets": [
+            "par",
+            "wash"
+          ],
+          "mode": "overlay",
+          "intensity": 1,
+          "color": "yellow",
+          "alt_color": "white",
+          "rate_ms": 150,
+          "duration_ms": 2000,
+          "cooldown_ms": 1500,
+          "priority": 85
+        },
+        {
+          "id": "twcd-dark",
+          "label": "Dark / night imagery",
+          "keywords": [
+            "dark",
+            "night",
+            "shadow",
+            "darkness",
+            "black"
+          ],
+          "targets": [
+            "wash"
+          ],
+          "mode": "replace",
+          "intensity": 0.25,
+          "color": "#1a0060",
+          "duration_ms": 3000,
+          "cooldown_ms": 4000,
+          "priority": 70
+        },
+        {
+          "id": "twcd-light",
+          "label": "Light / hope imagery",
+          "keywords": [
+            "light",
+            "shine",
+            "sun",
+            "bright",
+            "shining",
+            "glow"
+          ],
+          "targets": [
+            "wash",
+            "movingHead"
+          ],
+          "mode": "overlay",
+          "intensity": 0.9,
+          "color": "white",
+          "alt_color": "yellow",
+          "duration_ms": 2500,
+          "cooldown_ms": 3000,
+          "priority": 75
+        }
+      ]
     },
     "Copperhead Road": {
       "intensity": 168,
@@ -211,7 +325,7 @@
       "order": 13
     },
     "Good - Better Than Ezra": {
-      "intensity": 202,
+      "intensity": 180,
       "reactivity_mode": "easy",
       "mic_sensitivity": 1,
       "color_bias": "red",
@@ -222,7 +336,7 @@
       "video_path": "",
       "notes": "",
       "artist": "",
-      "order": 6
+      "order": 7
     },
     "Train in Vain": {
       "intensity": 210,
@@ -239,18 +353,88 @@
       "order": 3
     },
     "Gimme Three Steps": {
-      "intensity": 202,
-      "reactivity_mode": "very_reactive",
+      "intensity": 181,
+      "reactivity_mode": "raw",
       "mic_sensitivity": 1,
+      "lyric_triggers_enabled": true,
       "color_bias": "purple",
       "secondary_color_bias": "orange",
-      "random_color_percentage": 70,
-      "media_mode": "video",
-      "visualization_mode": "none",
+      "random_color_percentage": 80,
+      "media_mode": "visualization",
+      "visualization_mode": "random",
       "video_path": "/Users/jpthomp137/Documents/Songs/ShowVideos/gimmethree.mp4",
       "notes": "",
       "artist": "",
-      "order": 15
+      "order": 15,
+      "lyric_trigger_rules": [
+        {
+          "id": "g3s-run",
+          "label": "Run / escape themes",
+          "keywords": [
+            "run",
+            "running",
+            "steps",
+            "door",
+            "leave",
+            "go",
+            "going"
+          ],
+          "targets": [
+            "par",
+            "wash"
+          ],
+          "mode": "overlay",
+          "intensity": 0.9,
+          "color": "orange",
+          "alt_color": "purple",
+          "rate_ms": 180,
+          "duration_ms": 2000,
+          "cooldown_ms": 2000,
+          "priority": 80
+        },
+        {
+          "id": "g3s-danger",
+          "label": "Danger / gun themes",
+          "keywords": [
+            "gun",
+            "shoot",
+            "shot",
+            "trouble",
+            "danger"
+          ],
+          "targets": [
+            "par",
+            "movingHead"
+          ],
+          "mode": "overlay",
+          "intensity": 1,
+          "color": "red",
+          "alt_color": "white",
+          "rate_ms": 100,
+          "duration_ms": 1500,
+          "cooldown_ms": 2500,
+          "priority": 90
+        },
+        {
+          "id": "g3s-please",
+          "label": "Plea / begging",
+          "keywords": [
+            "please",
+            "mister",
+            "let",
+            "gimme"
+          ],
+          "targets": [
+            "wash"
+          ],
+          "mode": "overlay",
+          "intensity": 0.7,
+          "color": "purple",
+          "duration_ms": 2000,
+          "cooldown_ms": 3000,
+          "priority": 65
+        }
+      ]
     },
     "China Grove": {
       "intensity": 198,
@@ -308,20 +492,6 @@
       "artist": "",
       "order": 24
     },
-    "Medium - Purple Green": {
-      "intensity": 140,
-      "reactivity_mode": "medium",
-      "mic_sensitivity": 0.6,
-      "color_bias": "purple",
-      "secondary_color_bias": "green",
-      "random_color_percentage": 93,
-      "media_mode": "visualization",
-      "visualization_mode": "random",
-      "video_path": "",
-      "notes": "",
-      "artist": "",
-      "order": 0
-    },
     "OrangePurple": {
       "intensity": 185,
       "reactivity_mode": "easy",
@@ -349,6 +519,51 @@
       "notes": "",
       "artist": "",
       "order": 17
+    },
+    "raw": {
+      "intensity": 138,
+      "reactivity_mode": "raw",
+      "mic_sensitivity": 1,
+      "lyric_triggers_enabled": true,
+      "color_bias": "white",
+      "secondary_color_bias": "blue",
+      "random_color_percentage": 50,
+      "media_mode": "visualization",
+      "visualization_mode": "psychedelic",
+      "video_path": "",
+      "notes": "",
+      "artist": "",
+      "order": 25
+    },
+    "Raw Music Detection": {
+      "intensity": 129,
+      "reactivity_mode": "raw",
+      "mic_sensitivity": 1,
+      "lyric_triggers_enabled": true,
+      "color_bias": "white",
+      "secondary_color_bias": "blue",
+      "random_color_percentage": 99,
+      "media_mode": "visualization",
+      "visualization_mode": "fire",
+      "video_path": "",
+      "notes": "",
+      "artist": "",
+      "order": 1
+    },
+    "movie": {
+      "intensity": 80,
+      "reactivity_mode": "video",
+      "mic_sensitivity": 0.1,
+      "lyric_triggers_enabled": false,
+      "color_bias": "red",
+      "secondary_color_bias": "red",
+      "random_color_percentage": 50,
+      "media_mode": "visualization",
+      "visualization_mode": "none",
+      "video_path": "",
+      "notes": "",
+      "artist": "",
+      "order": 0
     }
   }
 }

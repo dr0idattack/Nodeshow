@@ -160,13 +160,122 @@ mkdir -p ~/dev/nodeshow-models/yamnet
 The system uses TensorFlow.js with the YAMNet audio classification model for event detection,
 combined with custom heuristics for bass drops, build-ups, and silence detection.
 
-## Configuration Files
+## Audio Frequency Bands
 
-All configurations are stored as JSON in `config/`:
+Tune bass/mid/treble cutoffs in the Settings UI (Audio Settings) or in `config/settings.json`:
+
+```json
+{
+  "audio": {
+    "frequency_ranges": {
+      "bass_low_hz": 40,
+      "bass_high_hz": 220,
+      "mid_high_hz": 2000,
+      "treble_high_hz": 9000
+    }
+  }
+}
+```
+
+## Offline Song Matching (Local Fingerprints)
+
+NodeShow can auto-detect songs from the live mic input and apply the matching song configuration.
+Fingerprints are built offline from the songs in `config/songs.json` (using `audio_path` if present,
+otherwise `video_path`).
+
+### Build fingerprints
+
+Requires `ffmpeg` in your PATH:
+
+```bash
+node tools/song-fingerprints/build.js
+```
+
+This writes `config/song_fingerprints.json`. You can limit the analyzed duration with
+`NODE_SHOW_FINGERPRINT_MAX_SEC` (default: 180 seconds).
+
+### Enable auto-match
+
+Toggle **Song Matching → Enable auto song detection** in the Settings UI, or set:
+
+```json
+{
+  "song_match": {
+    "enabled": true,
+    "match_window_seconds": 12,
+    "match_interval_ms": 2500,
+    "min_score": 0.72,
+    "cooldown_ms": 20000
+  }
+}
+```
+
+## Lyric Keyword Triggers (macOS Speech + whisper.cpp)
+
+NodeShow can react to specific lyric keywords using either macOS native speech recognition or
+whisper.cpp for better noise robustness. Keyword rules, colors, and targets are editable in the Settings UI.
+
+### Build the macOS speech listener
+
+```bash
+./tools/macos-speech/build.sh
+```
+
+This produces `tools/macos-speech/macos-speech-listener`. Set the lyric provider to `macos_speech`
+in the Settings UI (Lyric Keyword Triggers), then enable the feature. You will be prompted for
+microphone and speech recognition permissions on first run.
+
+### Build the whisper.cpp listener
+
+whisper.cpp runs locally and can be more accurate in loud rooms, at the cost of higher CPU usage.
+
+```bash
+# Install SDL2 (required for microphone capture)
+brew install sdl2
+
+./tools/whisper.cpp/build.sh
+```
+
+Download a ggml model (example: `ggml-medium.en.bin`) into a local models directory, then set:
+
+- Settings → Lyric Keyword Triggers → Provider: `whisper_cpp`
+- Model Path: absolute path to the model file
+- Language: `en` (or your locale)
+
+If whisper.cpp cannot start, NodeShow falls back to macOS speech automatically.
+
+## Video Mode (Camera Color Sampling)
+
+Video mode samples the center of a camera feed and softly matches that color on washes, PARs, and
+moving heads (which point upward). Configure brightness and sampling interval in Settings → Video Mode,
+then select the `video` reactivity mode on a song.
+
+Use **Open Camera Sampler** to position the sample box over the on-screen region you want to track.
+Pick a specific camera in Settings → Video Mode if you have multiple connected. The app will prompt for
+camera permissions the first time you enable it.
+Lower the **Color Smoothing** slider for faster changes, or raise it for slower, softer transitions.
+
+## Configuration Storage
+
+Configurations are stored in SQLite and exported to JSON in `config/` for compatibility:
 
 - `config/lights.json`: DMX light definitions and channel mappings
 - `config/songs.json`: Song library with lighting settings and video assignments
 - `config/settings.json`: System preferences for audio, DMX, video, and UI
+- `config/song_fingerprints.json`: Offline fingerprints for song matching
+- `config/nodeshow.db`: SQLite database (authoritative config store)
+
+Use Settings → Lighting Configuration → Manage Fixtures to edit `config/lights.json` through the UI.
+
+### SQLite Migrations
+
+When schema changes are needed, update `src/db/schema.ts` and generate a new migration:
+
+```bash
+npm run db:generate
+```
+
+Migrations run automatically on app start.
 
 ## Technology Stack
 
@@ -207,6 +316,9 @@ nodeshow/
 │   │   └── VideoPlayerService.ts    # Video playback control
 │   ├── managers/
 │   │   └── ConfigManager.ts         # JSON configuration I/O
+│   ├── db/
+│   │   ├── index.ts                 # SQLite config store + migrations
+│   │   └── schema.ts                # Drizzle schema definitions
 │   ├── video/
 │   │   └── VideoController.ts       # Video + visualization rendering
 │   └── types/                       # TypeScript type definitions
@@ -217,8 +329,11 @@ nodeshow/
 ├── config/                          # JSON configuration files
 │   ├── settings.json                # System settings + AI config
 │   ├── songs.json                   # Song library
+│   ├── song_fingerprints.json       # Offline song fingerprints
 │   ├── lights.json                  # DMX fixture definitions
-│   └── dmx_engine.json              # DMX gating parameters
+│   ├── dmx_engine.json              # DMX gating parameters
+│   └── nodeshow.db                  # SQLite configuration database
+├── drizzle/                         # SQLite migrations (Drizzle)
 ├── tests/                           # Vitest test suite
 ├── dist/                            # Compiled JavaScript (generated)
 ├── package.json                     # Dependencies and scripts

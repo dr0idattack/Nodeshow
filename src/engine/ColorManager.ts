@@ -93,10 +93,7 @@ export function mixColors(base: ColorRGB, blend: ColorRGB, ratio: number): Color
  * @param choices Array of colors with weights
  * @param fallback Fallback color if weights are invalid
  */
-export function weightedColorMix(
-    choices: Array<{ color: ColorRGB; weight: number }>,
-    fallback: ColorRGB,
-): ColorRGB {
+export function weightedColorMix(choices: Array<{ color: ColorRGB; weight: number }>, fallback: ColorRGB): ColorRGB {
     // Validate all input colors
     for (const choice of choices) {
         const c = choice.color;
@@ -150,11 +147,7 @@ export function colorDistance(a: ColorRGB, b: ColorRGB): number {
  * Check if two colors are equal (within epsilon).
  */
 export function colorsEqual(a: ColorRGB, b: ColorRGB, epsilon: number = 1e-6): boolean {
-    return (
-        Math.abs(a.r - b.r) < epsilon &&
-        Math.abs(a.g - b.g) < epsilon &&
-        Math.abs(a.b - b.b) < epsilon
-    );
+    return Math.abs(a.r - b.r) < epsilon && Math.abs(a.g - b.g) < epsilon && Math.abs(a.b - b.b) < epsilon;
 }
 
 /**
@@ -216,9 +209,7 @@ export function pickAccentColor(palette: SongPalette): ColorRGB {
     const exclusions = new Set([palette.primaryName, palette.secondaryName]);
     const available = ACCENT_CANDIDATES.filter((name) => !exclusions.has(name));
     const choice =
-        available.length > 0
-            ? available[Math.floor(Math.random() * available.length)]
-            : palette.secondaryName;
+        available.length > 0 ? available[Math.floor(Math.random() * available.length)] : palette.secondaryName;
     return getColorFromName(choice);
 }
 
@@ -228,7 +219,7 @@ export function pickAccentColor(palette: SongPalette): ColorRGB {
 export function hashLightId(lightId: string): number {
     let hash = 0;
     for (let i = 0; i < lightId.length; i++) {
-        hash = ((hash << 5) - hash) + lightId.charCodeAt(i);
+        hash = (hash << 5) - hash + lightId.charCodeAt(i);
         hash = hash & hash;
     }
     return Math.abs(hash);

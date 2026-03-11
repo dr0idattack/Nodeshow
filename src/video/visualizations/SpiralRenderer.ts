@@ -2,7 +2,7 @@
  * SpiralRenderer - 8 concurrent audio-reactive spirals
  */
 
-import { VisualizationRenderer, VisualizationContext } from './types';
+import type { VisualizationRenderer, VisualizationContext } from './types';
 
 export class SpiralRenderer implements VisualizationRenderer {
     readonly id = 'spiral';

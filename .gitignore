@@ -11,6 +11,9 @@ logs/
 nodeshow*.log
 build.log
 
+# Local SQLite database
+config/nodeshow.db
+
 # Coverage
 coverage/
 

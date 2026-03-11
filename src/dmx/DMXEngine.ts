@@ -52,8 +52,8 @@ interface CommitResult {
 const DEFAULT_CONFIG: DMXEngineConfig = {
     // CRITICAL FIX: Disable ON/OFF gating to allow smooth audio-reactive fading
     // Previous values (minOnMs=1200, minOffMs=900) caused rapid flash when crossing zero
-    minOnMs: 0,  // Allow instant on for smooth fades
-    minOffMs: 0,  // Allow instant off for smooth fades
+    minOnMs: 0, // Allow instant on for smooth fades
+    minOffMs: 0, // Allow instant off for smooth fades
     maxStepPerFrame: 48,
     frameIntervalMs: 50,
     verbose: Boolean(process.env.NODE_SHOW_DMX_ENGINE_VERBOSE === '1'),
@@ -248,11 +248,7 @@ export class DMXEngine {
         return { ...DEFAULT_CONFIG };
     }
 
-    private evaluateTransition(
-        state: ChannelState,
-        desired: number,
-        now: number,
-    ): TransitionResult {
+    private evaluateTransition(state: ChannelState, desired: number, now: number): TransitionResult {
         const clampedDesired = this.clampDMXValue(desired);
         const isCurrentlyOn = state.value > 0;
         const wantsOn = clampedDesired > 0;
@@ -300,10 +296,7 @@ export class DMXEngine {
         };
     }
 
-    private applyStepClamp(
-        current: number,
-        desired: number,
-    ): TransitionResult {
+    private applyStepClamp(current: number, desired: number): TransitionResult {
         const delta = desired - current;
         if (Math.abs(delta) > this.config.maxStepPerFrame) {
             const clamped = current + Math.sign(delta) * this.config.maxStepPerFrame;

@@ -14,7 +14,7 @@ export { HyperspaceRenderer } from './HyperspaceRenderer';
 export { BubblesRenderer } from './BubblesRenderer';
 export { WildRenderer } from './WildRenderer';
 
-import { VisualizationRenderer, VisualizationModeId } from './types';
+import type { VisualizationRenderer, VisualizationModeId } from './types';
 import { PsychedelicRenderer } from './PsychedelicRenderer';
 import { WaveformRenderer } from './WaveformRenderer';
 import { ParticlesRenderer } from './ParticlesRenderer';

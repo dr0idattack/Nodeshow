@@ -78,4 +78,4 @@ export const VISUALIZATION_MODES = [
     'random',
 ] as const;
 
-export type VisualizationModeId = typeof VISUALIZATION_MODES[number];
+export type VisualizationModeId = (typeof VISUALIZATION_MODES)[number];

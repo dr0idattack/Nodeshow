@@ -8,8 +8,9 @@
  * - Multiple movement patterns (sweep, circle, bounce, figure8, random)
  */
 
-import { ReactivityMode, getMovingHeadHoldMs } from './ReactivityProfiles';
-import { AudioEventType } from '../audio/AudioEventDetector';
+import type { ReactivityMode } from './ReactivityProfiles';
+import { getMovingHeadHoldMs } from './ReactivityProfiles';
+import type { EventEffect } from './EventEffectManager';
 
 export interface MovingHeadState {
     targetPan: number;
@@ -22,11 +23,6 @@ export interface MovingHeadPosition {
     pan: number;
     tilt: number;
     dimmer: number;
-}
-
-export interface EventEffect {
-    event: AudioEventType;
-    rateMs?: number;
 }
 
 /**
@@ -125,18 +121,12 @@ export class MovingHeadController {
 
         // Determine if we should move (never faster than hold time)
         const allowTimeOnlyMove = mode === 'easy' || mode === 'rave';
-        const shouldMove =
-            timeSinceLastMove > timeTriggerMs &&
-            (allowTimeOnlyMove || beatDetected);
+        const shouldMove = timeSinceLastMove > timeTriggerMs && (allowTimeOnlyMove || beatDetected);
 
         if (shouldMove && timeSinceLastMove > MIN_MOVE_INTERVAL_MS) {
             state.lastMoveTime = now;
 
-            const positions = this.syncMode
-                ? SYNC_MODE_POSITIONS
-                : isFirst
-                  ? HEAD1_POSITIONS
-                  : HEAD2_POSITIONS;
+            const positions = this.syncMode ? SYNC_MODE_POSITIONS : isFirst ? HEAD1_POSITIONS : HEAD2_POSITIONS;
 
             state.phase = (state.phase + 1) % positions.pan.length;
             state.targetPan = positions.pan[state.phase];
@@ -153,8 +143,12 @@ export class MovingHeadController {
         let pan = state.targetPan;
         let tilt = state.targetTilt;
 
-        // Siren effect overrides normal movement
-        if (activeEventEffect?.event === 'siren') {
+        // Spotlight override locks position to center
+        if (activeEventEffect?.movingHeadMode === 'spotlight') {
+            pan = 128;
+            tilt = 120;
+        } else if (activeEventEffect?.movingHeadMode === 'siren' || activeEventEffect?.event === 'siren') {
+            // Siren effect overrides normal movement
             const sweepRange = 100;
             const periodMs = activeEventEffect.rateMs ? activeEventEffect.rateMs * 4 : 800;
             const phaseOffset = isFirst ? 0 : periodMs / 2;

@@ -1,0 +1,196 @@
+<!doctype html>
+<html>
+<head>
+  <title>Fire Viz Test</title>
+  <style>
+    body { margin: 0; background: #000; }
+    canvas { display: block; }
+    #controls {
+      position: fixed; top: 10px; left: 10px;
+      color: white; font: 14px monospace;
+      background: rgba(0,0,0,0.7); padding: 10px; border-radius: 4px;
+    }
+    label { display: block; margin: 4px 0; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="controls">
+  <div id="info"></div>
+  <label>bass <input id="bass" type="range" min="0" max="1" step="0.01" value="0.3"> <span id="bassVal">0.30</span></label>
+  <label>energy <input id="energy" type="range" min="0" max="1" step="0.01" value="0.2"> <span id="energyVal">0.20</span></label>
+  <label>treble <input id="treble" type="range" min="0" max="1" step="0.01" value="0.1"> <span id="trebleVal">0.10</span></label>
+  <label><input id="beat" type="checkbox"> beat</label>
+  <button id="screenshotBtn">Save Screenshot</button>
+</div>
+<script>
+const canvas = document.getElementById('c');
+canvas.width  = window.innerWidth  || 1280;
+canvas.height = window.innerHeight || 720;
+const ctx = canvas.getContext('2d');
+
+// ---- Minimal harness — mirrors VisualizationController ----
+const controller = {
+  currentAudioData: { bass: 0.3, treble: 0.1, energy: 0.2, beat: false, level: 0.1 },
+  visualizationState: { time: 0, fireState: null },
+
+  // ---- renderFire (exact copy from visualization.html) ----
+  renderFire(ctx, width, height, deltaTime) {
+    const time = this.visualizationState.time || 0;
+    const bass = this.currentAudioData.bass ?? 0;
+    const treble = this.currentAudioData.treble ?? 0;
+    const energy = this.currentAudioData.energy ?? 0;
+    const beat = this.currentAudioData.beat ?? false;
+
+    const fw = Math.max(160, Math.floor(width / 9));
+    const fh = Math.max(90, Math.floor(height / 9));
+
+    if (
+      !this.visualizationState.fireState ||
+      this.visualizationState.fireState.fw !== fw ||
+      this.visualizationState.fireState.fh !== fh
+    ) {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = fw;
+      offscreen.height = fh;
+      this.visualizationState.fireState = {
+        fw, fh,
+        buf: new Uint8Array(fw * fh),
+        seedRow: new Float32Array(fw).fill(185),
+        offscreen,
+        offCtx: offscreen.getContext('2d'),
+        windPhase: 0,
+        lastBeat: -999,
+      };
+    }
+
+    const fire = this.visualizationState.fireState;
+    const { fw: W, fh: H, buf } = fire;
+
+    const timeSinceBeat = time - fire.lastBeat;
+    const beatPulse = beat && timeSinceBeat > 0.15
+      ? 1.0
+      : Math.max(0, 1 - timeSinceBeat / 0.5);
+    if (beat && timeSinceBeat > 0.15) fire.lastBeat = time;
+
+    fire.windPhase += deltaTime * 0.05;
+    const wind = Math.sin(fire.windPhase) * 0.9
+      + Math.sin(fire.windPhase * 1.71 + 1.0) * 0.4;
+    const windStep = Math.round(wind);
+
+    const baseHeat = 185 + Math.round(bass * 40) + Math.round(beatPulse * 40);
+    const jitterAmp = 15 + Math.round(treble * 22 + energy * 12);
+    const flickerRate = 2.5 + treble * 4.0;
+    const blend = 0.28 + energy * 0.12;  // faster response when energetic
+    for (let x = 0; x < W; x++) {
+      const colFlicker = Math.sin(time * flickerRate + x * 0.45) * (bass * 9 + energy * 7)
+                       + Math.sin(time * flickerRate * 1.6 + x * 0.9) * (treble * 8);
+      const jitter = (Math.random() * 2 - 1) * jitterAmp;
+      const target = Math.min(230, Math.max(150, baseHeat + jitter + colFlicker));
+      fire.seedRow[x] = fire.seedRow[x] * (1 - blend) + target * blend;
+      buf[(H - 1) * W + x] = Math.round(fire.seedRow[x]);
+    }
+
+    // Gather bottom→top: every pixel gets a value each frame (no black holes)
+    const coolBase = Math.max(2.5, 6.0 - bass * 1.5 - energy * 0.8 - beatPulse * 1.5);
+    for (let y = H - 2; y >= 0; y--) {
+      for (let x = 0; x < W; x++) {
+        const rand = Math.floor(Math.random() * 3);
+        const srcX = Math.max(0, Math.min(W - 1, x + rand - 1 - windStep));
+        const below = buf[(y + 1) * W + srcX];
+        buf[y * W + x] = Math.max(0, below - Math.round(rand * coolBase));
+      }
+    }
+
+    const imageData = fire.offCtx.createImageData(W, H);
+    const px = imageData.data;
+    for (let i = 0; i < buf.length; i++) {
+      const h = buf[i];
+      if (h === 0) continue;
+      const p = i * 4;
+      if (h < 64) {
+        px[p]   = h << 2;
+        px[p+1] = 0;
+        px[p+2] = 0;
+      } else if (h < 128) {
+        const t = (h - 64) / 64;
+        px[p]   = 255;
+        px[p+1] = Math.round(t * 120);
+        px[p+2] = 0;
+      } else if (h < 192) {
+        const t = (h - 128) / 64;
+        px[p]   = 255;
+        px[p+1] = 120 + Math.round(t * 120);
+        px[p+2] = Math.round(t * 30);
+      } else {
+        const t = (h - 192) / 63;
+        px[p]   = 255;
+        px[p+1] = 240 + Math.round(t * 15);
+        px[p+2] = 30  + Math.round(t * 225);
+      }
+      px[p+3] = 255;
+    }
+    fire.offCtx.putImageData(imageData, 0, 0);
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(fire.offscreen, 0, 0, W, H, 0, 0, width, height);
+  }
+};
+
+// ---- Controls ----
+function getVal(id) { return parseFloat(document.getElementById(id).value); }
+['bass','energy','treble'].forEach(id => {
+  document.getElementById(id).addEventListener('input', () => {
+    const v = getVal(id);
+    document.getElementById(id + 'Val').textContent = v.toFixed(2);
+    controller.currentAudioData[id] = v;
+  });
+});
+document.getElementById('beat').addEventListener('change', e => {
+  controller.currentAudioData.beat = e.target.checked;
+});
+
+// ---- Animation loop ----
+let last = performance.now();
+let frame = 0;
+function animate() {
+  const now = performance.now();
+  const dt  = (now - last) / 16.67;
+  last = now;
+  controller.visualizationState.time += dt * 0.02;
+
+  controller.renderFire(ctx, canvas.width, canvas.height, dt);
+
+  // Info overlay
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(10, canvas.height - 40, 400, 30);
+  ctx.fillStyle = '#0ff';
+  ctx.font = '13px monospace';
+  const fire = controller.visualizationState.fireState;
+  const bufSample = fire ? `mid-buf=${fire.buf[Math.floor(fire.fh/2)*fire.fw + Math.floor(fire.fw/2)]}` : '';
+  ctx.fillText(`frame=${++frame} time=${controller.visualizationState.time.toFixed(1)}s  ${bufSample}`, 14, canvas.height - 20);
+
+  requestAnimationFrame(animate);
+}
+animate();
+
+// ---- Screenshot ----
+document.getElementById('screenshotBtn').addEventListener('click', () => {
+  const url = canvas.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'fire_test.png';
+  a.click();
+});
+
+// Auto-expose data URL to window for Playwright
+window.getScreenshotDataURL = () => canvas.toDataURL('image/png');
+window.getFrameCount = () => frame;
+</script>
+</body>
+</html>

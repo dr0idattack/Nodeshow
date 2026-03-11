@@ -1,6 +1,5 @@
 // NEW FIRE VISUALIZATION - Professional Multi-Layer Fire Effect
 // This replaces the renderFire() function in visualization.html
-
 renderFire(ctx, width, height, deltaTime) {
     const time = this.visualizationState.time || 0;
     const bass = this.currentAudioData.bass ?? 0;
@@ -167,7 +166,7 @@ renderFire(ctx, width, height, deltaTime) {
         } else {
             return { r: 255, g: 240, b: 140 + (heat - 200) * 0.5 };
         }
-    }), 0.8);
+    }, 0.8);
 
     // === PARTICLE SYSTEMS ===
     ctx.globalCompositeOperation = 'lighter';

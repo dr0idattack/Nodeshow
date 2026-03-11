@@ -9,7 +9,8 @@ export type AudioEventType =
     | 'applause'
     | 'impact'
     | 'silence'
-    | 'genre_change';
+    | 'genre_change'
+    | 'lyric_keyword';
 
 export interface AudioEvent {
     type: AudioEventType;
@@ -288,9 +289,7 @@ export class AudioEventDetector {
         return tf.tensor1d(waveform);
     }
 
-    private pickScoresTensor(
-        outputs: tf.Tensor | tf.Tensor[] | tf.NamedTensorMap,
-    ): tf.Tensor | null {
+    private pickScoresTensor(outputs: tf.Tensor | tf.Tensor[] | tf.NamedTensorMap): tf.Tensor | null {
         if (outputs instanceof tf.Tensor) {
             return outputs;
         }

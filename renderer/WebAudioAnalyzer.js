@@ -32,15 +32,17 @@ class WebAudioAnalyzer {
         this.beatDetected = false;
         this.beatStrength = 0;
         this.beatSensitivity = 1.0;
+        this.bandSensitivity = { bass: 1.0, mid: 1.0, treble: 1.0 };
         
-        // Musical frequency ranges (Hz) - proper instrument separation
-        this.bassRange = [40, 150];      // Bass guitar, kick drums, sub-bass (20-150Hz)
-        this.midRange = [300, 1000];     // Vocals (300-1000Hz for human voice fundamentals)
-        this.trebleRange = [1500, 8000]; // Guitars, snare drums, hi-hats, cymbals (1.5kHz-8kHz)
+        // Musical frequency ranges (Hz) - tuned for bass guitar fundamentals + harmonics
+        this.bassRange = [40, 220];      // Bass guitar (41-196Hz) + low harmonics
+        this.midRange = [220, 2000];     // Vocals and body of guitars
+        this.trebleRange = [2000, 9000]; // Presence/attack for guitars, snare, cymbals
         
         // Performance tracking
         this.processingTime = 0;
         this.frameCount = 0;
+        this.inputDeviceId = 'default';
         
         console.log('WebAudioAnalyzer: Initialized for renderer process');
     }
@@ -51,14 +53,18 @@ class WebAudioAnalyzer {
             window.debugAudio.initializeStarted = Date.now();
             
             // Request microphone access
+            const audioConstraints = {
+                echoCancellation: false,
+                noiseSuppression: false,
+                autoGainControl: false,
+                sampleRate: 44100,
+                channelCount: 2
+            };
+            if (this.inputDeviceId && this.inputDeviceId !== 'default') {
+                audioConstraints.deviceId = { exact: this.inputDeviceId };
+            }
             const constraints = {
-                audio: {
-                    echoCancellation: false,
-                    noiseSuppression: false,
-                    autoGainControl: false,
-                    sampleRate: 44100,
-                    channelCount: 2
-                },
+                audio: audioConstraints,
                 video: false
             };
             
@@ -160,33 +166,49 @@ class WebAudioAnalyzer {
         // Calculate weighted magnitude for each band with noise reduction
         let bassSum = 0, midSum = 0, trebleSum = 0;
         let bassCount = 0, midCount = 0, trebleCount = 0;
+        let bassAverageSum = 0;
         
         const previousBass = this.frequencyBands.bass;
 
-        // Bass frequencies - lower the gate so strong kicks and sustained bass notes register
+        // Bass frequencies - include sustained notes and stronger peaks
         for (let i = bassStart; i < bassEnd && i < this.frequencyData.length; i++) {
             const magnitude = this.frequencyData[i];
-            if (magnitude > 55) { // Allow slightly quieter but still intentional bass content
-                bassSum += Math.pow(magnitude / 255, 2.2) * 255; // Keep emphasis on peaks without flattening
+            bassAverageSum += magnitude;
+            if (magnitude > 35) { // Allow quieter bass guitar content to register
+                bassSum += Math.pow(magnitude / 255, 1.8) * 255; // Softer curve for sustained bass
                 bassCount++;
             }
         }
-        const boostedBass = bassCount > 0 ? Math.min(1, (bassSum / bassCount / 255) * 0.85) : previousBass * 0.9;
+        const averageBass = bassEnd > bassStart ? (bassAverageSum / (bassEnd - bassStart) / 255) : 0;
+        const peakBass = bassCount > 0 ? (bassSum / bassCount / 255) : 0;
+        const boostedBass = Math.min(1, (averageBass * 0.6 + peakBass * 0.4) * 1.1);
+        const adjustedBass = Math.min(1, boostedBass * this.bandSensitivity.bass);
 
-        // Lighter smoothing for more responsive beat detection: 65% previous + 35% new
-        this.frequencyBands.bass = this.frequencyBands.bass * 0.65 + boostedBass * 0.35;
+        // Lighter smoothing for more responsive bass guitar tracking
+        this.frequencyBands.bass = this.frequencyBands.bass * 0.55 + adjustedBass * 0.45;
 
-        // Mid frequencies - much higher threshold for clear vocals/instruments
+        // Mid frequencies — use full average with mild noise floor + sub-band emphasis
         const previousMid = this.frequencyBands.mid;
+        let midPeakSum = 0;
+        let midPeakCount = 0;
         for (let i = midStart; i < midEnd && i < this.frequencyData.length; i++) {
             const magnitude = this.frequencyData[i];
-            if (magnitude > 50) { // Much higher threshold for mid frequencies
+            if (magnitude > 15) { // Low noise floor — mids are naturally quieter than bass
                 midSum += magnitude;
                 midCount++;
             }
+            if (magnitude > 40) { // Track peaks separately for presence detection
+                midPeakSum += Math.pow(magnitude / 255, 1.2) * 255;
+                midPeakCount++;
+            }
         }
-        const rawMid = midCount > 0 ? (midSum / midCount / 255) * 0.6 : 0;
-        this.frequencyBands.mid = previousMid * 0.65 + rawMid * 0.35; // More responsive
+        const safeMidBins = Math.max(1, midEnd - midStart);
+        const avgMid = midSum / safeMidBins / 255;
+        const peakMid = midPeakCount > 0 ? (midPeakSum / midPeakCount / 255) : avgMid;
+        // Blend average (captures body) with peaks (captures vocals/guitars cutting through)
+        const rawMid = Math.min(1, (avgMid * 0.55 + peakMid * 0.45) * 1.3);
+        const adjustedMid = Math.min(1, rawMid * this.bandSensitivity.mid);
+        this.frequencyBands.mid = previousMid * 0.5 + adjustedMid * 0.5;
 
         // Treble frequencies - responsive to guitars, snare drums, hi-hats, cymbals
         const previousTreble = this.frequencyBands.treble;
@@ -198,7 +220,8 @@ class WebAudioAnalyzer {
             }
         }
         const rawTreble = trebleCount > 0 ? (trebleSum / trebleCount / 255) * 1.5 : 0;
-        this.frequencyBands.treble = previousTreble * 0.65 + rawTreble * 0.35; // More responsive
+        const adjustedTreble = Math.min(1, rawTreble * this.bandSensitivity.treble);
+        this.frequencyBands.treble = previousTreble * 0.65 + adjustedTreble * 0.35; // More responsive
     }
     
     calculateEnergy() {
@@ -463,10 +486,15 @@ class WebAudioAnalyzer {
                     this.analyserNode.smoothingTimeConstant = 0.9;
                     break;
                 case 'medium':
+                case 'video':
                     this.analyserNode.smoothingTimeConstant = 0.8;
                     break;
                 case 'very_reactive':
+                case 'rave':
                     this.analyserNode.smoothingTimeConstant = 0.3;
+                    break;
+                case 'raw':
+                    this.analyserNode.smoothingTimeConstant = 0.6;
                     break;
             }
         }
@@ -478,6 +506,37 @@ class WebAudioAnalyzer {
             return;
         }
         this.beatSensitivity = Math.max(0.1, Math.min(5.0, value));
+    }
+
+    setBandSensitivity(values) {
+        if (!values) {
+            return;
+        }
+        const clamp = (value) => Math.max(0.25, Math.min(3.0, Number(value) || 1.0));
+        this.bandSensitivity = {
+            bass: clamp(values.bass ?? this.bandSensitivity.bass),
+            mid: clamp(values.mid ?? this.bandSensitivity.mid),
+            treble: clamp(values.treble ?? this.bandSensitivity.treble),
+        };
+    }
+
+    setFrequencyRanges(ranges) {
+        if (!ranges) {
+            return;
+        }
+        const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+        const bassLow = clamp(Number(ranges.bassLowHz) || 40, 20, 400);
+        const bassHigh = clamp(Number(ranges.bassHighHz) || 220, bassLow + 10, 800);
+        const midHigh = clamp(Number(ranges.midHighHz) || 2000, bassHigh + 50, 5000);
+        const trebleHigh = clamp(Number(ranges.trebleHighHz) || 9000, midHigh + 200, 16000);
+
+        this.bassRange = [bassLow, bassHigh];
+        this.midRange = [bassHigh, midHigh];
+        this.trebleRange = [midHigh, trebleHigh];
+    }
+
+    setInputDevice(deviceId) {
+        this.inputDeviceId = deviceId || 'default';
     }
     
     async cleanup() {

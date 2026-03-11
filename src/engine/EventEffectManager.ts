@@ -8,10 +8,12 @@
  * - Cooldown management to prevent rapid re-triggering
  */
 
-import { AudioEvent, AudioEventType } from '../audio/AudioEventDetector';
-import { ColorRGB, mixColors, clamp01 } from './ColorManager';
+import type { AudioEvent, AudioEventType } from '../audio/AudioEventDetector';
+import type { ColorRGB } from './ColorManager';
+import { mixColors, clamp01 } from './ColorManager';
 
 export type LightGroupName = 'wash' | 'par' | 'movingHead' | 'accent';
+export type MovingHeadMode = 'siren' | 'spotlight';
 
 export interface EventEffect {
     event: AudioEventType;
@@ -23,6 +25,7 @@ export interface EventEffect {
     color: ColorRGB;
     altColor?: ColorRGB;
     rateMs?: number;
+    movingHeadMode?: MovingHeadMode;
 }
 
 export interface EventResponse {
@@ -35,6 +38,7 @@ export interface EventResponse {
     color: ColorRGB;
     altColor?: ColorRGB;
     rateMs?: number;
+    movingHeadMode?: MovingHeadMode;
 }
 
 /**
@@ -55,17 +59,40 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
                     altColor: { r: 0, g: 0, b: 1 },
                     rateMs: 200,
                 },
+                {
+                    priority: 85,
+                    durationMs: 2000,
+                    cooldownMs: 0,
+                    applyTo: 'wash',
+                    mode: 'overlay',
+                    intensity: 0.8,
+                    color: { r: 1, g: 0, b: 0 },
+                    altColor: { r: 0, g: 0, b: 1 },
+                    rateMs: 200,
+                },
+                {
+                    priority: 88,
+                    durationMs: 2000,
+                    cooldownMs: 0,
+                    applyTo: 'movingHead',
+                    mode: 'replace',
+                    intensity: 1,
+                    color: { r: 1, g: 0, b: 0 },
+                    altColor: { r: 0, g: 0, b: 1 },
+                    rateMs: 200,
+                    movingHeadMode: 'siren',
+                },
             ];
         case 'bass_drop':
             return [
                 {
                     priority: 100,
-                    durationMs: 800,      // Longer flash (was 450)
-                    cooldownMs: 500,      // More cooldown to prevent spam
+                    durationMs: 800, // Longer flash (was 450)
+                    cooldownMs: 500, // More cooldown to prevent spam
                     applyTo: 'all',
                     mode: 'replace',
                     intensity: 1,
-                    color: { r: 1, g: 1, b: 1 },  // Bright white strobe
+                    color: { r: 1, g: 1, b: 1 }, // Bright white strobe
                 },
             ];
         case 'impact':
@@ -101,18 +128,18 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
                     durationMs: 3000,
                     cooldownMs: 1000,
                     applyTo: 'movingHead',
-                    mode: 'replace',       // Was overlay - now full replace
+                    mode: 'replace', // Was overlay - now full replace
                     intensity: 1.0,
-                    color: { r: 1, g: 0.9, b: 0.8 },  // Warm spotlight for vocals
+                    color: { r: 1, g: 0.9, b: 0.8 }, // Warm spotlight for vocals
                 },
                 {
                     priority: 58,
                     durationMs: 3000,
                     cooldownMs: 1000,
                     applyTo: 'wash',
-                    mode: 'replace',       // Was overlay
+                    mode: 'replace', // Was overlay
                     intensity: 0.7,
-                    color: { r: 0.3, g: 0.2, b: 0.5 },  // Purple/blue mood
+                    color: { r: 0.3, g: 0.2, b: 0.5 }, // Purple/blue mood
                 },
             ];
         case 'vocal_end':
@@ -130,15 +157,15 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
         case 'build_up':
             return [
                 {
-                    priority: 75,          // Higher priority
-                    durationMs: 4000,      // Longer build (was 2000)
+                    priority: 75, // Higher priority
+                    durationMs: 4000, // Longer build (was 2000)
                     cooldownMs: 2000,
                     applyTo: 'all',
-                    mode: 'replace',       // Was overlay
+                    mode: 'replace', // Was overlay
                     intensity: 0.9,
-                    color: { r: 1, g: 0.4, b: 0 },  // Orange/amber tension
-                    altColor: { r: 1, g: 0.2, b: 0.1 },  // Pulse to red
-                    rateMs: 300,           // Pulsing effect
+                    color: { r: 1, g: 0.4, b: 0 }, // Orange/amber tension
+                    altColor: { r: 1, g: 0.2, b: 0.1 }, // Pulse to red
+                    rateMs: 300, // Pulsing effect
                 },
             ];
         case 'silence':
@@ -153,9 +180,36 @@ export function getEventResponses(eventType: AudioEventType): EventResponse[] {
                     color: { r: 0.02, g: 0.08, b: 0.18 },
                 },
             ];
+        case 'lyric_keyword':
+            return [];
         default:
             return [];
     }
+}
+
+function resolveCustomResponses(event: AudioEvent): EventResponse[] | null {
+    const metadata = event.metadata as { responses?: unknown } | undefined;
+    if (!metadata || !Array.isArray(metadata.responses)) {
+        return null;
+    }
+
+    const responses = metadata.responses.filter((response) => {
+        if (!response || typeof response !== 'object') {
+            return false;
+        }
+        const candidate = response as EventResponse;
+        return (
+            typeof candidate.durationMs === 'number' &&
+            typeof candidate.cooldownMs === 'number' &&
+            typeof candidate.priority === 'number' &&
+            typeof candidate.mode === 'string' &&
+            typeof candidate.intensity === 'number' &&
+            typeof candidate.color === 'object' &&
+            typeof candidate.applyTo === 'string'
+        );
+    }) as EventResponse[];
+
+    return responses.length > 0 ? responses : null;
 }
 
 export class EventEffectManager {
@@ -173,7 +227,8 @@ export class EventEffectManager {
         const now = Date.now();
 
         for (const event of events) {
-            const responses = getEventResponses(event.type);
+            const customResponses = resolveCustomResponses(event);
+            const responses = customResponses ?? getEventResponses(event.type);
             if (responses.length === 0) {
                 continue;
             }
@@ -202,6 +257,7 @@ export class EventEffectManager {
                     existing.color = response.color;
                     existing.altColor = response.altColor;
                     existing.rateMs = response.rateMs;
+                    existing.movingHeadMode = response.movingHeadMode;
                 } else {
                     this.activeEffects.push({
                         event: event.type,
@@ -213,6 +269,7 @@ export class EventEffectManager {
                         color: response.color,
                         altColor: response.altColor,
                         rateMs: response.rateMs,
+                        movingHeadMode: response.movingHeadMode,
                     });
                 }
             }
@@ -285,11 +342,9 @@ export class EventEffectManager {
         }
 
         // Overlay mode: blend with base
-        const mixedColor = mixColors(baseColor, overrideColor, 0.55);
-        const overlayBlend = 0.35;
-        const blendedIntensity = clamp01(
-            baseIntensity * (1 - overlayBlend) + effect.intensity * overlayBlend,
-        );
+        const mixedColor = mixColors(baseColor, overrideColor, 0.7);
+        const overlayBlend = 0.5;
+        const blendedIntensity = clamp01(baseIntensity * (1 - overlayBlend) + effect.intensity * overlayBlend);
 
         return { color: mixedColor, intensity: blendedIntensity };
     }

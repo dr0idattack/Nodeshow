@@ -2,7 +2,7 @@
  * HyperspaceRenderer - 3D tunnel with streaking stars
  */
 
-import { VisualizationRenderer, VisualizationContext } from './types';
+import type { VisualizationRenderer, VisualizationContext } from './types';
 
 export class HyperspaceRenderer implements VisualizationRenderer {
     readonly id = 'hyperspace';

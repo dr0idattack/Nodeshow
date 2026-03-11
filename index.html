@@ -19,6 +19,24 @@
                     </div>
                 </div>
                 <div class="header-right">
+                    <div class="performance-stats header-stats">
+                        <div class="stat">
+                            <div class="stat-label">Input Mic</div>
+                            <div id="audio-input-device" class="stat-value">Default</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Audio Latency</div>
+                            <div id="audio-latency" class="stat-value">-- ms</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Processing Load</div>
+                            <div id="processing-load" class="stat-value">--%</div>
+                        </div>
+                        <div class="stat">
+                            <div class="stat-label">Beat Confidence</div>
+                            <div id="beat-confidence" class="stat-value">--%</div>
+                        </div>
+                    </div>
                     <div class="tempo-display">
                         <span id="tempo-value">-- BPM</span>
                     </div>
@@ -74,6 +92,7 @@
                             <option value="very_reactive">Very Reactive</option>
                             <option value="rave">Rave</option>
                             <option value="raw">Raw (Frequency-Driven)</option>
+                            <option value="video">Video (Camera Sample)</option>
                         </select>
                     </div>
                 </section>
@@ -276,22 +295,6 @@
                 <section class="panel system-panel">
                     <h2>System Status</h2>
 
-                    <!-- Performance Stats -->
-                    <div class="performance-stats">
-                        <div class="stat">
-                            <div class="stat-label">Audio Latency</div>
-                            <div id="audio-latency" class="stat-value">-- ms</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-label">Processing Load</div>
-                            <div id="processing-load" class="stat-value">--%</div>
-                        </div>
-                        <div class="stat">
-                            <div class="stat-label">Beat Confidence</div>
-                            <div id="beat-confidence" class="stat-value">--%</div>
-                        </div>
-                    </div>
-
                     <!-- Audio Diagnostics -->
                     <div class="audio-diagnostics">
                         <h3>Audio Diagnostics</h3>
@@ -343,8 +346,9 @@
                     <button id="close-settings" class="close-btn">&times;</button>
                 </div>
                 <div class="modal-body">
-                    <div class="settings-section">
-                        <h4>Audio Settings</h4>
+                    <details class="settings-section" open>
+                        <summary>Audio Settings</summary>
+                        <div class="settings-content">
                         <div class="setting-item">
                             <label for="audio-device">Input Device</label>
                             <select id="audio-device">
@@ -369,15 +373,89 @@
                             </select>
                         </div>
                         <div class="setting-item">
+                            <label>Frequency Bands (Hz)</label>
+                            <div class="frequency-range-grid">
+                                <div class="frequency-range-field">
+                                    <span>Bass Low</span>
+                                    <input type="number" id="freq-bass-low" min="20" max="400" step="5" value="40" />
+                                </div>
+                                <div class="frequency-range-field">
+                                    <span>Bass High</span>
+                                    <input type="number" id="freq-bass-high" min="60" max="800" step="10" value="220" />
+                                </div>
+                                <div class="frequency-range-field">
+                                    <span>Mid High</span>
+                                    <input type="number" id="freq-mid-high" min="400" max="5000" step="50" value="2000" />
+                                </div>
+                                <div class="frequency-range-field">
+                                    <span>Treble High</span>
+                                    <input type="number" id="freq-treble-high" min="2000" max="16000" step="100" value="9000" />
+                                </div>
+                            </div>
+                        </div>
+                        <div class="setting-item">
+                            <label for="band-sensitivity-bass">Bass Sensitivity</label>
+                            <input type="range" id="band-sensitivity-bass" min="0.25" max="3.0" step="0.05" value="1.0" />
+                            <span class="range-value">1.00x</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="band-sensitivity-mid">Mids Sensitivity</label>
+                            <input type="range" id="band-sensitivity-mid" min="0.25" max="3.0" step="0.05" value="1.0" />
+                            <span class="range-value">1.00x</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="band-sensitivity-treble">Treble Sensitivity</label>
+                            <input type="range" id="band-sensitivity-treble" min="0.25" max="3.0" step="0.05" value="1.0" />
+                            <span class="range-value">1.00x</span>
+                        </div>
+                        <div class="setting-item">
                             <label for="ultra-low-latency">
                                 <input type="checkbox" id="ultra-low-latency" />
                                 Ultra Low Latency Mode (&lt;1ms target)
                             </label>
                         </div>
-                    </div>
+                        </div>
+                    </details>
 
-                    <div class="settings-section">
-                        <h4>DMX Settings</h4>
+                    <details class="settings-section" open>
+                        <summary>Song Matching</summary>
+                        <div class="settings-content">
+                        <div class="setting-item">
+                            <label for="song-match-enabled">
+                                <input type="checkbox" id="song-match-enabled" />
+                                Enable auto song detection
+                            </label>
+                        </div>
+                        <div class="setting-item">
+                            <label for="song-match-window">Match Window (seconds)</label>
+                            <input type="number" id="song-match-window" min="6" max="30" step="1" value="12" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="song-match-interval">Match Interval (ms)</label>
+                            <input type="number" id="song-match-interval" min="1000" max="8000" step="250" value="2500" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="song-match-score">Minimum Match Score</label>
+                            <input type="range" id="song-match-score" min="0.5" max="0.95" step="0.01" value="0.72" />
+                            <span class="range-value">0.72</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="song-match-cooldown">Cooldown (ms)</label>
+                            <input type="number" id="song-match-cooldown" min="5000" max="90000" step="1000" value="20000" />
+                        </div>
+                        <div class="setting-item">
+                            <label>Fingerprints</label>
+                            <div class="button-row">
+                                <button id="song-match-reload" class="secondary-btn">Reload Fingerprints</button>
+                                <span id="song-match-status" class="status-label">No fingerprints loaded</span>
+                            </div>
+                        </div>
+                        </div>
+                    </details>
+
+                    <details class="settings-section" open>
+                        <summary>DMX Settings</summary>
+                        <div class="settings-content">
                         <div class="setting-item">
                             <label for="dmx-port">DMX Port</label>
                             <input type="text" id="dmx-port" placeholder="/dev/ttyUSB0 or COM3" value="simulation" />
@@ -392,10 +470,12 @@
                                 Simulation Mode (No Hardware)
                             </label>
                         </div>
-                    </div>
+                        </div>
+                    </details>
 
-                    <div class="settings-section">
-                        <h4>Performance Settings</h4>
+                    <details class="settings-section" open>
+                        <summary>Performance Settings</summary>
+                        <div class="settings-content">
                         <div class="setting-item">
                             <label for="gui-update-rate">GUI Update Rate</label>
                             <select id="gui-update-rate">
@@ -419,10 +499,12 @@
                             <input type="range" id="silence-duration" min="1" max="10" step="0.5" value="3" />
                             <span class="range-value">3s</span>
                         </div>
-                    </div>
+                        </div>
+                    </details>
 
-                    <div class="settings-section">
-                        <h4>AI Audio Intelligence</h4>
+                    <details class="settings-section" open>
+                        <summary>AI Audio Intelligence</summary>
+                        <div class="settings-content">
                         <div class="setting-item">
                             <label for="ai-enabled">
                                 <input type="checkbox" id="ai-enabled" />
@@ -482,10 +564,88 @@
                             <label for="ai-silence-duration">Silence Duration (ms)</label>
                             <input type="number" id="ai-silence-duration" min="500" max="6000" step="100" value="2000" />
                         </div>
-                    </div>
+                        </div>
+                    </details>
 
-                    <div class="settings-section">
-                        <h4>Lighting Configuration</h4>
+                    <details class="settings-section" open>
+                        <summary>Lyric Keyword Triggers</summary>
+                        <div class="settings-content">
+                        <div class="setting-item">
+                            <label for="lyrics-enabled">
+                                <input type="checkbox" id="lyrics-enabled" />
+                                Enable lyric keyword triggers
+                            </label>
+                        </div>
+                        <div class="setting-item">
+                            <label>Keyword Rules</label>
+                            <button id="lyrics-manage-rules" class="secondary-btn">Manage Rules</button>
+                        </div>
+                        <div class="setting-item">
+                            <label for="lyrics-provider">STT Provider</label>
+                            <select id="lyrics-provider">
+                                <option value="macos_speech">macOS Speech</option>
+                                <option value="whisper_cpp">Whisper.cpp</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="lyrics-model-path">Model Path</label>
+                            <input type="text" id="lyrics-model-path" placeholder="/path/to/ggml-medium.en.bin" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="lyrics-language">Language</label>
+                            <input type="text" id="lyrics-language" placeholder="en" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="lyrics-min-confidence">Minimum Confidence</label>
+                            <input type="number" id="lyrics-min-confidence" min="0" max="1" step="0.05" value="0.6" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="lyrics-cooldown-ms">Rule Cooldown (ms)</label>
+                            <input type="number" id="lyrics-cooldown-ms" min="0" max="10000" step="50" value="1500" />
+                        </div>
+                        <div class="setting-item">
+                            <label>Test Phrase</label>
+                            <div class="lyrics-test">
+                                <input type="text" id="lyrics-test-input" placeholder="Type lyric phrase..." />
+                                <button id="lyrics-test-btn" class="secondary-btn">Send</button>
+                            </div>
+                        </div>
+                        </div>
+                    </details>
+
+                    <details class="settings-section" open>
+                        <summary>Video Mode</summary>
+                        <div class="settings-content">
+                        <div class="setting-item">
+                            <label for="video-mode-brightness">Brightness</label>
+                            <input type="range" id="video-mode-brightness" min="0.05" max="1" step="0.05" value="0.45" />
+                            <span class="range-value">45%</span>
+                        </div>
+                        <div class="setting-item">
+                            <label for="video-mode-sample-interval">Sample Interval (ms)</label>
+                            <input type="number" id="video-mode-sample-interval" min="100" max="1000" step="50" value="200" />
+                        </div>
+                        <div class="setting-item">
+                            <label for="video-mode-camera">Camera</label>
+                            <select id="video-mode-camera">
+                                <option value="">Default Camera</option>
+                            </select>
+                        </div>
+                        <div class="setting-item">
+                            <label for="video-mode-smoothing">Color Smoothing</label>
+                            <input type="range" id="video-mode-smoothing" min="0.01" max="1.5" step="0.01" value="0.08" />
+                            <span class="range-value">0.08</span>
+                        </div>
+                        <div class="setting-item">
+                            <label>Camera Sampler</label>
+                            <button id="video-sampler-open" class="secondary-btn">Open Camera Sampler</button>
+                        </div>
+                        </div>
+                    </details>
+
+                    <details class="settings-section" open>
+                        <summary>Lighting Configuration</summary>
+                        <div class="settings-content">
                         <div class="setting-item">
                             <label for="lights-config-path">Lights Config File</label>
                             <div class="file-input-group">
@@ -494,16 +654,263 @@
                             </div>
                         </div>
                         <div class="setting-item">
+                            <label>Fixtures</label>
+                            <button id="manage-fixtures" class="secondary-btn">Manage Fixtures</button>
+                        </div>
+                        <div class="setting-item">
                             <label for="auto-save-config">
                                 <input type="checkbox" id="auto-save-config" checked />
                                 Auto-save configuration changes
                             </label>
                         </div>
-                    </div>
+                        </div>
+                    </details>
                 </div>
                 <div class="modal-footer">
                     <button id="reset-settings" class="secondary-btn">Reset to Defaults</button>
                     <button id="apply-settings" class="primary-btn">Apply Settings</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Lyric Rules Modal -->
+        <div id="lyrics-rule-modal" class="modal hidden">
+            <div class="modal-content lyrics-rule-modal">
+                <div class="modal-header">
+                    <h3 id="lyrics-rule-modal-title">Lyric Keyword Rules</h3>
+                    <button id="close-lyrics-rules" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="lyrics-rule-layout">
+                        <div class="lyrics-rule-sidebar">
+                            <div class="lyrics-rule-sidebar-header">
+                                <h4>Rules</h4>
+                                <button id="lyrics-add-rule" class="secondary-btn">+ Add Rule</button>
+                            </div>
+                            <div id="lyrics-rule-list" class="lyrics-rule-list"></div>
+                        </div>
+                        <div class="lyrics-rule-editor" id="lyrics-rule-editor">
+                            <div class="lyrics-rule-editor-header">
+                                <h4 id="lyrics-rule-editor-title">Select a rule</h4>
+                                <button id="lyrics-delete-rule" class="secondary-btn">Delete Rule</button>
+                            </div>
+                            <div class="lyrics-rule-grid">
+                                <label>
+                                    Label
+                                    <input type="text" data-field="label" />
+                                </label>
+                                <label>
+                                    Keywords (comma-separated)
+                                    <input type="text" data-field="keywords" />
+                                </label>
+                                <label>
+                                    Targets
+                                    <div class="lyrics-targets">
+                                        <label><input type="checkbox" data-field="target" value="wash" /> Wash</label>
+                                        <label><input type="checkbox" data-field="target" value="par" /> Pars</label>
+                                        <label><input type="checkbox" data-field="target" value="movingHead" /> Moving Heads</label>
+                                        <label><input type="checkbox" data-field="target" value="accent" /> Accent</label>
+                                    </div>
+                                </label>
+                                <label>
+                                    Mode
+                                    <select data-field="mode">
+                                        <option value="replace">Replace</option>
+                                        <option value="overlay">Overlay</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    Intensity
+                                    <input type="number" min="0" max="1" step="0.05" data-field="intensity" />
+                                </label>
+                                <label>
+                                    Duration (ms)
+                                    <input type="number" min="200" max="8000" step="50" data-field="duration" />
+                                </label>
+                                <label>
+                                    Cooldown (ms)
+                                    <input type="number" min="0" max="8000" step="50" data-field="cooldown" />
+                                </label>
+                                <label>
+                                    Priority
+                                    <span class="info-tip" title="Higher priority wins when multiple effects overlap.">i</span>
+                                    <input type="number" min="1" max="100" step="1" data-field="priority" />
+                                </label>
+                                <div class="color-pair">
+                                    <label>
+                                        Color (hex or name)
+                                        <div class="color-input">
+                                            <input type="color" data-field="color-picker" />
+                                            <input type="text" data-field="color" />
+                                        </div>
+                                    </label>
+                                    <label>
+                                        Alt Color (optional)
+                                        <div class="color-input">
+                                            <input type="color" data-field="alt-color-picker" />
+                                            <input type="text" data-field="alt-color" />
+                                        </div>
+                                    </label>
+                                </div>
+                                <label>
+                                    Alt Rate (ms)
+                                    <input type="number" min="0" max="2000" step="25" data-field="rate" />
+                                </label>
+                                <label>
+                                    Moving Head Mode
+                                    <select data-field="moving-head">
+                                        <option value="none">None</option>
+                                        <option value="spotlight">Spotlight</option>
+                                        <option value="siren">Siren Sweep</option>
+                                    </select>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="close-lyrics-rules-footer" class="primary-btn">Done</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Video Sampler Modal -->
+        <div id="video-sampler-modal" class="modal hidden">
+            <div class="modal-content video-sampler-modal">
+                <div class="modal-header">
+                    <h3>Video Color Sampler</h3>
+                    <button id="close-video-sampler" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="video-sampler-layout">
+                        <div class="video-sampler-stage" id="video-sampler-stage">
+                            <video id="video-sampler-preview" autoplay muted playsinline></video>
+                            <div id="video-sample-box" class="video-sample-box">
+                                <span class="video-sample-handle"></span>
+                            </div>
+                        </div>
+                        <div class="video-sampler-controls">
+                            <div class="video-sample-swatch">
+                                <span>Sampled Color</span>
+                                <div id="video-sample-swatch" class="video-sample-color"></div>
+                            </div>
+                            <p class="video-sampler-help">Drag the box to the area you want to sample.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="close-video-sampler-footer" class="primary-btn">Done</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Fixtures Modal -->
+        <div id="fixtures-modal" class="modal hidden">
+            <div class="modal-content fixtures-modal">
+                <div class="modal-header">
+                    <h3>Fixture Editor</h3>
+                    <button id="close-fixtures" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div class="fixtures-layout">
+                        <div class="fixtures-sidebar">
+                            <div class="fixtures-sidebar-header">
+                                <h4>Fixtures</h4>
+                                <button id="fixtures-add" class="secondary-btn">+ Add</button>
+                            </div>
+                            <div id="fixtures-list" class="fixtures-list"></div>
+                        </div>
+                        <div class="fixtures-editor" id="fixtures-editor">
+                            <div class="fixtures-editor-header">
+                                <h4 id="fixtures-editor-title">Select a fixture</h4>
+                                <button id="fixtures-delete" class="secondary-btn">Delete</button>
+                            </div>
+                            <div class="fixtures-grid">
+                                <label>
+                                    Fixture ID
+                                    <input type="text" data-field="id" />
+                                </label>
+                                <label>
+                                    Name
+                                    <input type="text" data-field="name" />
+                                </label>
+                                <label>
+                                    Type
+                                    <select data-field="type">
+                                        <option value="Par">Par</option>
+                                        <option value="Wash">Wash</option>
+                                        <option value="MovingHead">Moving Head</option>
+                                        <option value="Accent">Accent</option>
+                                    </select>
+                                </label>
+                                <label>
+                                    Address
+                                    <input type="number" min="1" max="512" data-field="address" />
+                                </label>
+                                <label>
+                                    Max Intensity
+                                    <input type="number" min="0" max="255" data-field="max_intensity" />
+                                </label>
+                                <label>
+                                    Dimmer Cap
+                                    <input type="number" min="0" max="255" data-field="dimmer_cap" />
+                                </label>
+                                <label>
+                                    Beat Pulse Enabled
+                                    <input type="checkbox" data-field="beat_pulse_enabled" />
+                                </label>
+                                <label>
+                                    Pan Invert
+                                    <input type="checkbox" data-field="pan_invert" />
+                                </label>
+                                <label>
+                                    Tilt Invert
+                                    <input type="checkbox" data-field="tilt_invert" />
+                                </label>
+                                <label>
+                                    Steady Hold (ms)
+                                    <input type="number" min="0" max="10000" step="50" data-field="steady_hold_ms" />
+                                </label>
+                                <label class="fixtures-note">
+                                    Note
+                                    <input type="text" data-field="note" />
+                                </label>
+                            </div>
+                            <div class="fixtures-channels">
+                                <h4>Channels</h4>
+                                <div class="fixtures-template-bar">
+                                    <label>
+                                        Template
+                                        <select id="fixtures-template">
+                                            <option value="">Select template...</option>
+                                            <option value="par_6ch">Par 6ch (Dimmer/R/G/B/Strobe/Mode)</option>
+                                            <option value="wash_7ch">Wash 7ch (Dimmer/R/G/B/Strobe/Mode/Speed)</option>
+                                            <option value="rgb_4ch">RGB 4ch (R/G/B/Dimmer)</option>
+                                            <option value="movinghead_9ch">Moving Head 9ch (Pan/Tilt/Dimmer/R/G/B/W/Speed/Mode)</option>
+                                        </select>
+                                    </label>
+                                    <button id="fixtures-apply-template" class="secondary-btn">Apply Template</button>
+                                </div>
+                                <div class="fixtures-channels-grid">
+                                    <label>Dimmer <input type="number" min="1" max="512" data-field="channel-dimmer" /></label>
+                                    <label>Red <input type="number" min="1" max="512" data-field="channel-red" /></label>
+                                    <label>Green <input type="number" min="1" max="512" data-field="channel-green" /></label>
+                                    <label>Blue <input type="number" min="1" max="512" data-field="channel-blue" /></label>
+                                    <label>White <input type="number" min="1" max="512" data-field="channel-white" /></label>
+                                    <label>Strobe <input type="number" min="1" max="512" data-field="channel-strobe" /></label>
+                                    <label>Mode <input type="number" min="1" max="512" data-field="channel-mode" /></label>
+                                    <label>Mode Speed <input type="number" min="1" max="512" data-field="channel-mode_speed" /></label>
+                                    <label>Pan <input type="number" min="1" max="512" data-field="channel-pan" /></label>
+                                    <label>Tilt <input type="number" min="1" max="512" data-field="channel-tilt" /></label>
+                                    <label>Speed <input type="number" min="1" max="512" data-field="channel-speed" /></label>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button id="fixtures-cancel" class="secondary-btn">Cancel</button>
+                    <button id="fixtures-save" class="primary-btn">Save Fixtures</button>
                 </div>
             </div>
         </div>
@@ -544,6 +951,7 @@
                                         <option value="very_reactive">Very Reactive</option>
                                         <option value="rave">Rave</option>
                                         <option value="raw">Raw (Frequency-Driven)</option>
+                                        <option value="video">Video (Camera Sample)</option>
                                     </select>
                                 </div>
                                 <div class="form-group">
@@ -564,6 +972,12 @@
                                         value="0.4"
                                     />
                                     <span class="range-value">0.4</span>
+                                </div>
+                                <div class="form-group checkbox-group">
+                                    <label for="edit-lyric-triggers">
+                                        <input type="checkbox" id="edit-lyric-triggers" />
+                                        Enable lyric keyword triggers
+                                    </label>
                                 </div>
                             </div>
                         </div>
@@ -661,6 +1075,79 @@
                                     </div>
                                 </div>
                             </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-visualization-group">Visualization Group (Optional)</label>
+                                    <input
+                                        type="text"
+                                        id="edit-visualization-group"
+                                        placeholder="Comma-separated modes (used when Visualization Type is Random)"
+                                    />
+                                    <button id="edit-visualization-group-btn" type="button" class="secondary-btn">
+                                        Edit Group with GUI
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Per-Song Lyric Overrides -->
+                        <div class="editor-section">
+                            <h4>Per-Song Lyric Trigger Overrides</h4>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-lyric-rules-mode">Rule Merge Mode</label>
+                                    <select id="edit-lyric-rules-mode">
+                                        <option value="append">Append to Global Rules</option>
+                                        <option value="replace">Replace Global Rules</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="edit-lyric-min-confidence">Min Confidence (Optional)</label>
+                                    <input
+                                        type="number"
+                                        id="edit-lyric-min-confidence"
+                                        min="0"
+                                        max="1"
+                                        step="0.05"
+                                        placeholder="Use global default when empty"
+                                    />
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-lyric-cooldown-ms">Cooldown ms (Optional)</label>
+                                    <input
+                                        type="number"
+                                        id="edit-lyric-cooldown-ms"
+                                        min="0"
+                                        step="100"
+                                        placeholder="Use global default when empty"
+                                    />
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="edit-lyric-rules-json">Lyric Rules JSON (Optional)</label>
+                                    <textarea
+                                        id="edit-lyric-rules-json"
+                                        rows="8"
+                                        placeholder='[{"id":"chorus","label":"Chorus","keywords":["tonight"],"targets":["wash","par"],"mode":"replace","intensity":1,"durationMs":1400,"cooldownMs":1200,"priority":85,"color":"#ffffff"}]'
+                                    ></textarea>
+                                    <p class="song-editor-help">
+                                        Supported fields per rule: <code>id</code>, <code>label</code>, <code>keywords[]</code>,
+                                        <code>targets[]</code> (<code>wash</code>, <code>par</code>, <code>movingHead</code>,
+                                        <code>accent</code>), <code>mode</code> (<code>replace</code>/<code>overlay</code>),
+                                        <code>intensity</code>, <code>durationMs</code> (or <code>duration_ms</code>),
+                                        <code>cooldownMs</code> (or <code>cooldown_ms</code>), <code>priority</code>,
+                                        <code>color</code>, optional <code>altColor</code>/<code>alt_color</code>,
+                                        optional <code>rateMs</code>/<code>rate_ms</code>, optional
+                                        <code>movingHeadMode</code>/<code>moving_head_mode</code> (<code>spotlight</code>/<code>siren</code>).
+                                    </p>
+                                    <button id="edit-song-lyric-rules-btn" type="button" class="secondary-btn">
+                                        Edit Rules with GUI
+                                    </button>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Notes -->
@@ -700,6 +1187,24 @@
                     <button id="test-song-config" class="secondary-btn">Test Configuration</button>
                     <button id="delete-song-config" class="danger-btn">Delete Song</button>
                     <button id="save-song-config" class="primary-btn">Save Song</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Visualization Group Modal -->
+        <div id="viz-group-modal" class="modal hidden">
+            <div class="modal-content lyrics-rule-modal">
+                <div class="modal-header">
+                    <h3>Visualization Group</h3>
+                    <button id="close-viz-group" class="close-btn">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p class="song-editor-help">Select one or more modes used when the song visualization type is <code>random</code>.</p>
+                    <div id="viz-group-list" class="viz-group-list"></div>
+                </div>
+                <div class="modal-footer">
+                    <button id="close-viz-group-footer" class="secondary-btn">Cancel</button>
+                    <button id="save-viz-group" class="primary-btn">Use Selection</button>
                 </div>
             </div>
         </div>

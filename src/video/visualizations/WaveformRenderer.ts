@@ -2,7 +2,7 @@
  * WaveformRenderer - Audio waveforms with morphing shapes
  */
 
-import { VisualizationRenderer, VisualizationContext } from './types';
+import type { VisualizationRenderer, VisualizationContext } from './types';
 
 export class WaveformRenderer implements VisualizationRenderer {
     readonly id = 'waveform';

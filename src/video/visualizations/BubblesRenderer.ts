@@ -2,7 +2,7 @@
  * BubblesRenderer - Realistic bubble physics with wind
  */
 
-import { VisualizationRenderer, VisualizationContext, Particle } from './types';
+import type { VisualizationRenderer, VisualizationContext, Particle } from './types';
 
 export class BubblesRenderer implements VisualizationRenderer {
     readonly id = 'bubbles';
@@ -150,9 +150,15 @@ export class BubblesRenderer implements VisualizationRenderer {
         const hslMatch = bubble.color.match(/hsla?\((\d+),\s*(\d+)%,\s*(\d+)%/);
         if (hslMatch) {
             const [, h, s, l] = hslMatch;
-            mainGradient.addColorStop(0, `hsla(${h}, ${s}%, ${Math.min(100, parseInt(l) + 20)}%, ${bubbleAlpha * 0.9})`);
+            mainGradient.addColorStop(
+                0,
+                `hsla(${h}, ${s}%, ${Math.min(100, parseInt(l) + 20)}%, ${bubbleAlpha * 0.9})`,
+            );
             mainGradient.addColorStop(0.4, `hsla(${h}, ${s}%, ${l}%, ${bubbleAlpha * 0.7})`);
-            mainGradient.addColorStop(0.8, `hsla(${h}, ${s}%, ${Math.max(0, parseInt(l) - 10)}%, ${bubbleAlpha * 0.4})`);
+            mainGradient.addColorStop(
+                0.8,
+                `hsla(${h}, ${s}%, ${Math.max(0, parseInt(l) - 10)}%, ${bubbleAlpha * 0.4})`,
+            );
             mainGradient.addColorStop(1, `hsla(${h}, ${s}%, ${Math.max(0, parseInt(l) - 20)}%, ${bubbleAlpha * 0.1})`);
         }
 
@@ -191,7 +197,14 @@ export class BubblesRenderer implements VisualizationRenderer {
 
         // Caustic light on beat
         if (audioData.beat) {
-            const causticGradient = ctx.createRadialGradient(bubble.x, bubble.y, 0, bubble.x, bubble.y, dynamicSize * 2);
+            const causticGradient = ctx.createRadialGradient(
+                bubble.x,
+                bubble.y,
+                0,
+                bubble.x,
+                bubble.y,
+                dynamicSize * 2,
+            );
             causticGradient.addColorStop(0, `rgba(100, 200, 255, ${audioData.level * 0.2})`);
             causticGradient.addColorStop(0.5, `rgba(150, 220, 255, ${audioData.level * 0.1})`);
             causticGradient.addColorStop(1, 'rgba(150, 220, 255, 0)');

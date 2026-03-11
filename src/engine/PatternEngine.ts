@@ -7,14 +7,10 @@
  * - Mode-specific timing and color change frequency
  */
 
-import { ReactivityMode, MODE_CONFIGS } from './ReactivityProfiles';
-import {
-    ColorRGB,
-    SongPalette,
-    clamp01,
-    pickAccentColor,
-    generateRandomPatternColor,
-} from './ColorManager';
+import type { ReactivityMode } from './ReactivityProfiles';
+import { MODE_CONFIGS } from './ReactivityProfiles';
+import type { ColorRGB, SongPalette } from './ColorManager';
+import { clamp01, pickAccentColor, generateRandomPatternColor } from './ColorManager';
 
 export type LightGroupName = 'wash' | 'par' | 'movingHead' | 'accent';
 export type PatternName = 'primary' | 'secondary' | 'random' | 'accent' | 'off';
@@ -132,11 +128,7 @@ export class PatternEngine {
      * Get the dimmer level for a fixture based on the 4-step pattern.
      * Pattern: Both ON, Left dim, Both ON, Right dim (with color changes)
      */
-    getFixtureDimLevel(
-        side: 'left' | 'right' | 'center',
-        fixtureType: 'wash' | 'par',
-        mode: ReactivityMode,
-    ): number {
+    getFixtureDimLevel(side: 'left' | 'right' | 'center', fixtureType: 'wash' | 'par', mode: ReactivityMode): number {
         const config = MODE_CONFIGS[mode];
         const isWash = fixtureType === 'wash';
         const onDim = isWash ? config.washOnDim : config.parOnDim;
@@ -170,9 +162,27 @@ export class PatternEngine {
             case 'easy':
                 switch (group) {
                     case 'wash':
-                        return ['primary', 'secondary', 'primary', 'accent', 'primary', 'secondary', 'primary', 'secondary'];
+                        return [
+                            'primary',
+                            'secondary',
+                            'primary',
+                            'accent',
+                            'primary',
+                            'secondary',
+                            'primary',
+                            'secondary',
+                        ];
                     case 'par':
-                        return ['secondary', 'primary', 'secondary', 'accent', 'secondary', 'primary', 'accent', 'secondary'];
+                        return [
+                            'secondary',
+                            'primary',
+                            'secondary',
+                            'accent',
+                            'secondary',
+                            'primary',
+                            'accent',
+                            'secondary',
+                        ];
                     case 'movingHead':
                         return ['primary', 'secondary', 'primary', 'accent'];
                     case 'accent':
@@ -412,15 +422,13 @@ export class PatternEngine {
 
             const group = groupKey as LightGroupName;
             const beatsPerChange = this.getBeatsPerChange(mode, group);
-            const holdActive =
-                !state.isOn && (now < state.offUntilTime || this.globalBeatCounter < state.offUntilBeat);
+            const holdActive = !state.isOn && (now < state.offUntilTime || this.globalBeatCounter < state.offUntilBeat);
             const onHoldActive = state.isOn && now < state.minOnHoldUntil;
             const timeSinceChange = now - state.lastChangeTime;
             const shouldChange =
                 !holdActive &&
                 !onHoldActive &&
-                (state.beatsSinceChange >= beatsPerChange ||
-                    timeSinceChange >= beatsPerChange * beatIntervalMs * 1.5);
+                (state.beatsSinceChange >= beatsPerChange || timeSinceChange >= beatsPerChange * beatIntervalMs * 1.5);
 
             if (shouldChange && now >= state.nextEligibleChangeTime) {
                 this.advanceGroupPattern(group, state, now, palette, beatIntervalMs, randomStrength, mode);

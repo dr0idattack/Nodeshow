@@ -2,7 +2,7 @@
  * WildRenderer - 1960s rock-inspired high-energy effects
  */
 
-import { VisualizationRenderer, VisualizationContext } from './types';
+import type { VisualizationRenderer, VisualizationContext } from './types';
 
 export class WildRenderer implements VisualizationRenderer {
     readonly id = 'wild';

@@ -2,7 +2,7 @@
  * PsychedelicRenderer - Flowing gradients with spirals visualization
  */
 
-import { VisualizationRenderer, VisualizationContext } from './types';
+import type { VisualizationRenderer, VisualizationContext } from './types';
 
 export class PsychedelicRenderer implements VisualizationRenderer {
     readonly id = 'psychedelic';

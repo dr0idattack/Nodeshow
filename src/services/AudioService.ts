@@ -10,13 +10,27 @@ interface AudioServiceConfig {
     chunkSize: number;
     channels: number;
     inputDevice: string | number | null;
-    reactivityMode: 'easy' | 'medium' | 'very_reactive';
+    reactivityMode: 'easy' | 'medium' | 'very_reactive' | 'rave' | 'raw' | 'video';
     ultraLowLatency: boolean;
     simulationMode: boolean;
 }
 
+interface AudioAnalyzerBridge {
+    setReactivityMode(mode: AudioServiceConfig['reactivityMode']): void;
+    getMusicCharacteristics(): unknown;
+    getPerformanceStats(): unknown;
+    getAudioLevel(): number;
+    getBeatDetected(): boolean;
+    cleanup(): Promise<void>;
+}
+
+interface AudioInputDevice {
+    maxInputChannels: number;
+    [key: string]: unknown;
+}
+
 export class AudioService {
-    private audioAnalyzer: any = null; // Will be handled in renderer process
+    private audioAnalyzer: AudioAnalyzerBridge | null = null; // Will be handled in renderer process
     private mainWindow: BrowserWindow | null = null;
     private isRunning: boolean = false;
     private updateInterval: NodeJS.Timeout | null = null;
@@ -57,7 +71,7 @@ export class AudioService {
         });
 
         // Update audio configuration
-        ipcMain.handle('audio-service-config', async (event, newConfig: Partial<AudioServiceConfig>) => {
+        ipcMain.handle('audio-service-config', async (_event, newConfig: Partial<AudioServiceConfig>) => {
             return this.updateConfig(newConfig);
         });
 
@@ -72,9 +86,12 @@ export class AudioService {
         });
 
         // Set reactivity mode
-        ipcMain.handle('audio-service-reactivity', async (event, mode: 'easy' | 'medium' | 'very_reactive') => {
-            return this.setReactivityMode(mode);
-        });
+        ipcMain.handle(
+            'audio-service-reactivity',
+            async (_event, mode: 'easy' | 'medium' | 'very_reactive' | 'rave' | 'raw' | 'video') => {
+                return this.setReactivityMode(mode);
+            },
+        );
     }
 
     private async initializeAudioAnalyzer(): Promise<boolean> {
@@ -113,8 +130,9 @@ export class AudioService {
                 console.log('AudioService: Started successfully');
             }
             return { success: true };
-        } catch (error: any) {
-            const errorMsg = `AudioService: Failed to start: ${error.message}`;
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            const errorMsg = `AudioService: Failed to start: ${message}`;
             console.error(errorMsg);
             this.errors.push(errorMsg);
             return { success: false, error: errorMsg };
@@ -137,8 +155,9 @@ export class AudioService {
                 console.log('AudioService: Stopped successfully');
             }
             return { success: true };
-        } catch (error: any) {
-            console.error('AudioService: Error stopping:', error.message);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioService: Error stopping:', message);
             return { success: false };
         }
     }
@@ -164,23 +183,27 @@ export class AudioService {
             }
 
             return { success: true };
-        } catch (error: any) {
-            const errorMsg = `AudioService: Failed to update config: ${error.message}`;
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            const errorMsg = `AudioService: Failed to update config: ${message}`;
             console.error(errorMsg);
             this.errors.push(errorMsg);
             return { success: false, error: errorMsg };
         }
     }
 
-    public async setReactivityMode(mode: 'easy' | 'medium' | 'very_reactive'): Promise<{ success: boolean }> {
+    public async setReactivityMode(
+        mode: 'easy' | 'medium' | 'very_reactive' | 'rave' | 'raw' | 'video',
+    ): Promise<{ success: boolean }> {
         try {
             this.config.reactivityMode = mode;
             if (this.audioAnalyzer) {
                 this.audioAnalyzer.setReactivityMode(mode);
             }
             return { success: true };
-        } catch (error: any) {
-            console.error('AudioService: Failed to set reactivity mode:', error.message);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioService: Failed to set reactivity mode:', message);
             return { success: false };
         }
     }
@@ -246,9 +269,10 @@ export class AudioService {
                     simulationMode: this.config.simulationMode,
                 },
             });
-        } catch (error: any) {
-            console.error('AudioService: Error broadcasting audio data:', error.message);
-            this.errors.push(`Broadcast error: ${error.message}`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioService: Error broadcasting audio data:', message);
+            this.errors.push(`Broadcast error: ${message}`);
 
             // Send error state to renderer
             if (this.mainWindow) {
@@ -257,7 +281,7 @@ export class AudioService {
                     performanceStats: null,
                     currentLevel: 0,
                     diagnostics: {
-                        error: error.message,
+                        error: message,
                         isConnected: false,
                     },
                 });
@@ -286,13 +310,14 @@ export class AudioService {
 
             return {
                 success: true,
-                devices: devices.filter((device: any) => device.maxInputChannels > 0),
+                devices: (devices as AudioInputDevice[]).filter((device) => device.maxInputChannels > 0),
             };
-        } catch (error: any) {
-            console.error('AudioService: Failed to get audio devices:', error.message);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioService: Failed to get audio devices:', message);
             return {
                 success: false,
-                error: error.message,
+                error: message,
                 devices: [],
             };
         }

@@ -1,11 +1,22 @@
 {
   "audio": {
     "sample_rate": 44100,
-    "chunk_size": 64,
+    "chunk_size": 32,
     "beat_threshold": 0.1,
-    "input_device": "default",
+    "input_device": "44c79cb22ecdddce907d6f52f81465d3fae6326a65e9805449409d45b4a867f5",
     "ultra_low_latency": false,
-    "beat_sensitivity": 0.8
+    "beat_sensitivity": 1,
+    "frequency_ranges": {
+      "bass_low_hz": 40,
+      "bass_high_hz": 300,
+      "mid_high_hz": 3000,
+      "treble_high_hz": 16000
+    },
+    "band_sensitivity": {
+      "bass": 1,
+      "mid": 1.3,
+      "treble": 1.4
+    }
   },
   "dmx": {
     "port": "/dev/tty.usbserial-*",
@@ -38,13 +49,186 @@
     ],
     "thresholds": {
       "siren_confidence": 0.4,
-      "vocal_confidence": 0.4,
-      "applause_confidence": 0.4,
-      "impact_confidence": 0.4,
-      "bass_drop_multiplier": 2,
-      "build_up_duration": 4000,
+      "vocal_confidence": 0.7,
+      "applause_confidence": 0.5,
+      "impact_confidence": 0.5,
+      "bass_drop_multiplier": 4,
+      "build_up_duration": 3000,
       "silence_threshold": 0.05,
-      "silence_duration": 2000
+      "silence_duration": 3000
+    }
+  },
+  "song_match": {
+    "enabled": true,
+    "match_window_seconds": 12,
+    "match_interval_ms": 2500,
+    "min_score": 0.72,
+    "cooldown_ms": 20000
+  },
+  "lyrics_intelligence": {
+    "enabled": true,
+    "provider": "macos_speech",
+    "model_path": "",
+    "language": "en-US",
+    "min_confidence": 0.3,
+    "cooldown_ms": 900,
+    "rules": [
+      {
+        "id": "police",
+        "label": "Police / Law",
+        "keywords": [
+          "you dont know",
+          "breaking",
+          "what its like",
+          "police",
+          "law",
+          "cop",
+          "siren",
+          "sheriff",
+          "handcuffs",
+          "siren"
+        ],
+        "targets": [
+          "wash",
+          "par",
+          "movingHead"
+        ],
+        "mode": "replace",
+        "intensity": 1,
+        "duration_ms": 3000,
+        "cooldown_ms": 3000,
+        "priority": 90,
+        "color": "#ff0000",
+        "alt_color": "#0000ff",
+        "rate_ms": 300,
+        "moving_head_mode": "spotlight"
+      },
+      {
+        "id": "heaven",
+        "label": "Heaven",
+        "keywords": [
+          "heaven",
+          "angel",
+          "angels"
+        ],
+        "targets": [
+          "wash",
+          "par",
+          "movingHead"
+        ],
+        "mode": "replace",
+        "intensity": 0.9,
+        "duration_ms": 2600,
+        "cooldown_ms": 1500,
+        "priority": 80,
+        "color": "#ffffff",
+        "alt_color": "#3a8bff",
+        "rate_ms": 800,
+        "moving_head_mode": "spotlight"
+      },
+      {
+        "id": "love",
+        "label": "Love",
+        "keywords": [
+          "love",
+          "loving",
+          "lover",
+          "kiss",
+          "hug",
+          "cry",
+          "girlfriend",
+          "boyfriend",
+          "husband",
+          "wife"
+        ],
+        "targets": [
+          "wash",
+          "par"
+        ],
+        "mode": "replace",
+        "intensity": 0.9,
+        "duration_ms": 5000,
+        "cooldown_ms": 1500,
+        "priority": 78,
+        "color": "#ff3b3b",
+        "alt_color": "#ed0707",
+        "rate_ms": 1000
+      },
+      {
+        "id": "walls",
+        "label": "Walls",
+        "keywords": [
+          "wall",
+          "walls",
+          "tumbling"
+        ],
+        "targets": [
+          "wash",
+          "par"
+        ],
+        "mode": "overlay",
+        "intensity": 0.8,
+        "duration_ms": 2800,
+        "cooldown_ms": 2900,
+        "priority": 72,
+        "color": "#2f7d3b",
+        "alt_color": "#6b4a2b",
+        "rate_ms": 450,
+        "moving_head_mode": "spotlight"
+      },
+      {
+        "id": "rule_1768014573845",
+        "label": "Song2",
+        "keywords": [
+          "woo hoo"
+        ],
+        "targets": [
+          "wash",
+          "par"
+        ],
+        "mode": "replace",
+        "intensity": 0.9,
+        "duration_ms": 1500,
+        "cooldown_ms": 1500,
+        "priority": 75,
+        "color": "#dee12d",
+        "alt_color": "#e25f08",
+        "rate_ms": 750,
+        "moving_head_mode": "spotlight"
+      },
+      {
+        "id": "rule_1768092517082",
+        "label": "Red Rule 6",
+        "keywords": [
+          "red",
+          "pink",
+          "dead"
+        ],
+        "targets": [
+          "wash",
+          "par"
+        ],
+        "mode": "replace",
+        "intensity": 0.9,
+        "duration_ms": 1500,
+        "cooldown_ms": 1500,
+        "priority": 75,
+        "color": "#f50000",
+        "alt_color": "#d32727",
+        "moving_head_mode": "spotlight"
+      }
+    ]
+  },
+  "video_mode": {
+    "brightness": 0.55,
+    "sample_interval_ms": 800,
+    "smoothing": 1.5,
+    "camera_id": "8ce2997485d218848c38e98f3b023852fcae58d9bde0bc9d6d86a69d98cfb924",
+    "sample_box": {
+      "x": 0.4106978244837758,
+      "y": 0.420968534906588,
+      "width": 0.16090523598820058,
+      "height": 0.11209439528023599
     }
   },
   "song_sequence": [
@@ -77,7 +261,7 @@
     "auto_save": true
   },
   "silence": {
-    "threshold": 0.01,
-    "duration": 5.5
+    "threshold": 0.08,
+    "duration": 3.5
   }
 }
