@@ -69,6 +69,7 @@ export class DMXEngine {
     private readonly config: DMXEngineConfig;
     private readonly channelState: Map<number, ChannelState> = new Map();
     private stagedChannels: Map<number, ChannelProposal> = new Map();
+    private immediateChannels: Set<number> = new Set();
     private lastCommitTime = 0;
     private lastCommitResult: CommitResult | null = null;
     private readonly suppressionTotals = {
@@ -97,7 +98,7 @@ export class DMXEngine {
         }
     }
 
-    public stageChannels(lightId: string, channels: { [channel: number]: number }): void {
+    public stageChannels(lightId: string, channels: { [channel: number]: number }, immediate?: Set<number>): void {
         for (const key of Object.keys(channels)) {
             const channel = Number(key);
             if (!Number.isInteger(channel) || channel < 1 || channel > 512) {
@@ -113,6 +114,12 @@ export class DMXEngine {
                     value: clampedValue,
                     sources: new Set([lightId]),
                 });
+            }
+        }
+
+        if (immediate) {
+            for (const channel of immediate) {
+                this.immediateChannels.add(channel);
             }
         }
     }
@@ -142,8 +149,9 @@ export class DMXEngine {
             const desiredValue = proposal ? proposal.value : (this.channelState.get(channel)?.value ?? 0);
             const state = this.channelState.get(channel) ?? this.createInitialState(now);
             const previousValue = state.value;
+            const isImmediate = this.immediateChannels.has(channel);
 
-            const nextValue = this.evaluateTransition(state, desiredValue, now);
+            const nextValue = this.evaluateTransition(state, desiredValue, now, isImmediate);
 
             if (nextValue.preventedRapidOn) {
                 preventedRapidOn++;
@@ -201,6 +209,7 @@ export class DMXEngine {
         this.suppressionTotals.preventedRapidOff += preventedRapidOff;
         this.suppressionTotals.stepClamps += stepClamps;
         this.stagedChannels.clear();
+        this.immediateChannels.clear();
 
         if (this.config.verbose && (preventedRapidOn > 0 || preventedRapidOff > 0 || stepClamps > 0)) {
             const summary = [] as string[];
@@ -248,7 +257,12 @@ export class DMXEngine {
         return { ...DEFAULT_CONFIG };
     }
 
-    private evaluateTransition(state: ChannelState, desired: number, now: number): TransitionResult {
+    private evaluateTransition(
+        state: ChannelState,
+        desired: number,
+        now: number,
+        immediate: boolean,
+    ): TransitionResult {
         const clampedDesired = this.clampDMXValue(desired);
         const isCurrentlyOn = state.value > 0;
         const wantsOn = clampedDesired > 0;
@@ -280,6 +294,15 @@ export class DMXEngine {
         }
 
         if (wantsOn) {
+            if (immediate) {
+                return {
+                    value: clampedDesired,
+                    preventedRapidOn: false,
+                    preventedRapidOff: false,
+                    stepClamped: false,
+                    clampedFrom: clampedDesired,
+                };
+            }
             return this.applyStepClamp(state.value, clampedDesired);
         }
 

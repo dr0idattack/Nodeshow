@@ -22,6 +22,7 @@ export interface ModeConfig {
     parOnDim: number;
     parOffDimFloor: number;
     mhMoveRange: number;
+    mhBeatsPerMove: number;
     colorChangeFrequency: number;
     randomColorChance: number;
 }
@@ -38,6 +39,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 0.15, // Don't go fully off, just dim (was 0.0)
         mhMoveRange: 1.0,
+        mhBeatsPerMove: 14,
         colorChangeFrequency: 2,
         randomColorChance: 0.05,
     },
@@ -48,6 +50,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 0.1, // Don't go fully off (was 0.0)
         mhMoveRange: 1.0,
+        mhBeatsPerMove: 10,
         colorChangeFrequency: 1,
         randomColorChance: 0.1,
     },
@@ -58,6 +61,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 0.05, // PARs go dimmer (was 0.0)
         mhMoveRange: 1.0,
+        mhBeatsPerMove: 4,
         colorChangeFrequency: 1,
         randomColorChance: 0.35, // More color variety (was 0.18)
     },
@@ -68,6 +72,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 0.0,
         mhMoveRange: 0.6,
+        mhBeatsPerMove: 2,
         colorChangeFrequency: 1,
         randomColorChance: 0.8, // More color chaos (was 0.7)
     },
@@ -80,6 +85,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 0.1, // Minimum PAR level
         mhMoveRange: 1.0,
+        mhBeatsPerMove: 8,
         colorChangeFrequency: 0, // Disabled - frequency driven colors
         randomColorChance: 0.0, // No random - frequency determines color
     },
@@ -90,6 +96,7 @@ export const MODE_CONFIGS: Record<ReactivityMode, ModeConfig> = {
         parOnDim: 1.0,
         parOffDimFloor: 1.0,
         mhMoveRange: 0.2,
+        mhBeatsPerMove: 8,
         colorChangeFrequency: 0,
         randomColorChance: 0.0,
     },

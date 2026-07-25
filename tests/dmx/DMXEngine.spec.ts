@@ -153,3 +153,64 @@ describe('DMXEngine gating safeguards', () => {
         expect(controller.frames[1][1]).toBe(10);
     });
 });
+
+describe('DMXEngine immediate channel bypass', () => {
+    it('clamps a normally-staged 0 -> 255 channel to maxStepPerFrame in one frame', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 128, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 255 });
+        const result = engine.commitFrame(0);
+
+        expect(result?.appliedChannels[1]).toBe(128);
+        expect(result?.stepClamps).toBe(1);
+    });
+
+    it('applies a channel staged as immediate at full value in a single frame', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 128, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 255 }, new Set([1]));
+        const result = engine.commitFrame(0);
+
+        expect(result?.appliedChannels[1]).toBe(255);
+        expect(result?.stepClamps).toBe(0);
+    });
+
+    it('does not leak the immediate set into the next frame', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 128, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 255 }, new Set([1]));
+        const first = engine.commitFrame(0);
+        expect(first?.appliedChannels[1]).toBe(255);
+
+        // Channel now sits at 255. Stage a large downward (but nonzero) step WITHOUT
+        // the immediate set - normal step clamping should apply again rather than
+        // the immediate bypass leaking from the prior frame.
+        engine.stageChannels('test', { 1: 100 });
+        const second = engine.commitFrame(50);
+
+        expect(second?.appliedChannels[1]).toBe(255 - 128);
+        expect(second?.stepClamps).toBe(1);
+    });
+
+    it('clamps an immediate value above 255 or below 0 into valid DMX range', () => {
+        const controller = new MockDMXController();
+        const engine = new DMXEngine(controller, {
+            overrides: { minOnMs: 0, minOffMs: 0, maxStepPerFrame: 128, verbose: false },
+        });
+
+        engine.stageChannels('test', { 1: 300, 2: -10 }, new Set([1, 2]));
+        const result = engine.commitFrame(2000);
+
+        expect(result?.appliedChannels[1]).toBe(255);
+        expect(result?.appliedChannels[2]).toBe(0);
+    });
+});

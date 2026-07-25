@@ -93,12 +93,64 @@ describe('MovingHeadController', () => {
             expect(samePos).toBeDefined();
         });
 
-        it('does not move without beat in medium mode', () => {
+        it('does not move without beat before the time-fallback threshold in medium mode', () => {
+            // NOTE: previously asserted no move even at 10000ms elapsed, because only
+            // easy/rave allowed time-only movement. Under the new beat-synced cadence,
+            // the time path is a fallback for ALL modes (so heads don't freeze during
+            // quiet/non-percussive passages), so 10000ms (> medium's 5500ms hold) would
+            // now legitimately trigger a move via the time fallback even without a beat.
+            // This test now checks the pre-fallback window instead, where neither the
+            // beat-count gate nor the time fallback should have fired yet.
             const initialPos = controller.getState('moving1', 'medium', false, 0);
 
-            const samePos = controller.getState('moving1', 'medium', false, 10000);
+            const samePos = controller.getState('moving1', 'medium', false, 3000);
 
             expect(samePos.pan).toBe(initialPos.pan);
+        });
+
+        it('moves via time fallback in medium mode even with zero rising edges', () => {
+            // Guards against heads freezing in silence/non-percussive passages: the
+            // time path must still work even when beat detection never fires.
+            const initialPos = controller.getState('moving1', 'medium', false, 0);
+
+            const movedPos = controller.getState('moving1', 'medium', false, 6000);
+
+            expect(movedPos.pan).not.toBe(initialPos.pan);
+        });
+
+        it('gates movement on beat count in medium mode (mhBeatsPerMove=10), isolated from the time fallback', () => {
+            const initial = controller.getState('moving1', 'medium', false, 0);
+
+            // Feed 9 rising edges 200ms apart: 1800ms elapsed total - past the 1000ms
+            // MIN_MOVE_INTERVAL_MS floor, but well under the 5500ms time fallback, so
+            // only the beat-count path could trigger a move here. It shouldn't yet.
+            let pos = initial;
+            for (let i = 1; i <= 9; i++) {
+                pos = controller.getState('moving1', 'medium', true, i * 200);
+            }
+            expect(pos.pan).toBe(initial.pan);
+
+            // The 10th rising edge reaches mhBeatsPerMove and should trigger the move.
+            const moved = controller.getState('moving1', 'medium', true, 10 * 200);
+            expect(moved.pan).not.toBe(initial.pan);
+        });
+
+        it('halves the required beat count when speed is doubled', () => {
+            controller.setSpeed(2);
+            const initial = controller.getState('moving1', 'medium', false, 0);
+
+            // beatsPerMove = round(10 / 2) = 5. Feed 4 rising edges 300ms apart
+            // (1200ms elapsed, still under the halved 2750ms time fallback) - not
+            // enough beats yet.
+            let pos = initial;
+            for (let i = 1; i <= 4; i++) {
+                pos = controller.getState('moving1', 'medium', true, i * 300);
+            }
+            expect(pos.pan).toBe(initial.pan);
+
+            // The 5th rising edge should trigger the move.
+            const moved = controller.getState('moving1', 'medium', true, 5 * 300);
+            expect(moved.pan).not.toBe(initial.pan);
         });
 
         it('moves on time in rave mode without beat', () => {

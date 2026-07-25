@@ -75,6 +75,17 @@ describe('ReactivityProfiles', () => {
         });
     });
 
+    describe('mhBeatsPerMove', () => {
+        it('defines the expected beats-per-move for every mode', () => {
+            expect(MODE_CONFIGS.easy.mhBeatsPerMove).toBe(14);
+            expect(MODE_CONFIGS.medium.mhBeatsPerMove).toBe(10);
+            expect(MODE_CONFIGS.very_reactive.mhBeatsPerMove).toBe(4);
+            expect(MODE_CONFIGS.rave.mhBeatsPerMove).toBe(2);
+            expect(MODE_CONFIGS.raw.mhBeatsPerMove).toBe(8);
+            expect(MODE_CONFIGS.video.mhBeatsPerMove).toBe(8);
+        });
+    });
+
     describe('getMovingHeadHoldMs', () => {
         it('returns decreasing hold time from easy to rave', () => {
             const easy = getMovingHeadHoldMs('easy');

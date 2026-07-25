@@ -563,6 +563,7 @@ export class LightShowService {
             }
 
             const allChannels: { [key: number]: number } = {};
+            const immediateChannels = new Set<number>();
             const lightIds = Object.keys(lightsConfig.lights);
             this.channelContext = {};
 
@@ -619,7 +620,7 @@ export class LightShowService {
                     ? this.movingHeadController.getState(
                           lightId,
                           normalizedMode,
-                          beatDetected,
+                          beatRisingEdge,
                           now,
                           activeMovingHeadEffect,
                       )
@@ -964,10 +965,11 @@ export class LightShowService {
                 }
 
                 // PARs: skip LightShowService's own smoothValue() ramp and send the raw
-                // target value directly. DMXEngine still applies its own step clamp
-                // (maxStepPerFrame in config/dmx_engine.json, currently 128), so a
-                // 0->255 swing still takes ~2 frames (~100ms) rather than being instant.
-                // Others: use smoothValue() smoothing on top of that same step clamp.
+                // target value directly. These channels are also flagged as "immediate"
+                // for the DMXEngine, which bypasses its per-frame step clamp for them
+                // (maxStepPerFrame in config/dmx_engine.json stays untouched for every
+                // other fixture), so a 0->255 swing lands in a single frame - truly instant.
+                // Others: use smoothValue() smoothing on top of the normal step clamp.
                 if (isPar || bypassSmoothing) {
                     allChannels[dimmerChannel] = dimmerVal;
                     allChannels[redChannel] = rVal;
@@ -977,6 +979,10 @@ export class LightShowService {
                     this.previousChannelValues[redChannel] = rVal;
                     this.previousChannelValues[greenChannel] = gVal;
                     this.previousChannelValues[blueChannel] = bVal;
+                    if (dimmerChannel) immediateChannels.add(dimmerChannel);
+                    if (redChannel) immediateChannels.add(redChannel);
+                    if (greenChannel) immediateChannels.add(greenChannel);
+                    if (blueChannel) immediateChannels.add(blueChannel);
                 } else {
                     allChannels[dimmerChannel] = this.smoothValue(dimmerChannel, dimmerVal, smoothingFactor, now);
                     allChannels[redChannel] = this.smoothValue(redChannel, rVal, smoothingFactor, now);
@@ -1078,7 +1084,7 @@ export class LightShowService {
             }
 
             // Send all channels through the DMX engine for gating and smoothing safeguards
-            this.dmxEngine.stageChannels('light-show-frame', allChannels);
+            this.dmxEngine.stageChannels('light-show-frame', allChannels, immediateChannels);
             const commitResult = this.dmxEngine.commitFrame();
             const appliedChannels = commitResult?.appliedChannels ?? {};
 

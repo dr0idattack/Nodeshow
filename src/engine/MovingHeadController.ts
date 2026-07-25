@@ -17,6 +17,7 @@ export interface MovingHeadState {
     targetTilt: number;
     lastMoveTime: number;
     phase: number;
+    beatsSinceMove: number;
 }
 
 export interface MovingHeadPosition {
@@ -88,7 +89,7 @@ export class MovingHeadController {
     getState(
         lightId: string,
         mode: ReactivityMode,
-        beatDetected: boolean,
+        beatRisingEdge: boolean,
         now: number,
         activeEventEffect?: EventEffect | null,
     ): MovingHeadPosition {
@@ -103,6 +104,7 @@ export class MovingHeadController {
                 targetTilt: positions.tilt[initialPhase],
                 lastMoveTime: now - (isFirst ? 0 : 1500),
                 phase: initialPhase,
+                beatsSinceMove: 0,
             };
         }
 
@@ -122,12 +124,21 @@ export class MovingHeadController {
             }
         }
 
-        // Determine if we should move (never faster than hold time)
-        const allowTimeOnlyMove = mode === 'easy' || mode === 'rave';
-        const shouldMove = timeSinceLastMove > timeTriggerMs && (allowTimeOnlyMove || beatDetected);
+        if (beatRisingEdge) {
+            state.beatsSinceMove++;
+        }
 
-        if (shouldMove && timeSinceLastMove > MIN_MOVE_INTERVAL_MS) {
+        // Determine if we should move: primarily beat-synced (mhBeatsPerMove rising
+        // edges since the last move), with a wall-clock fallback so heads don't freeze
+        // during quiet or non-percussive passages where beat detection doesn't fire.
+        const beatsPerMove = Math.max(1, Math.round(MODE_CONFIGS[mode].mhBeatsPerMove / this.speed));
+        const beatReady = state.beatsSinceMove >= beatsPerMove;
+        const timeFallbackReady = timeSinceLastMove > timeTriggerMs;
+        const shouldMove = (beatReady || timeFallbackReady) && timeSinceLastMove > MIN_MOVE_INTERVAL_MS;
+
+        if (shouldMove) {
             state.lastMoveTime = now;
+            state.beatsSinceMove = 0;
             state.phase = (state.phase + 1) % 8;
 
             const position = this.computePatternPosition(this.pattern, state.phase, isFirst, this.syncMode);
