@@ -137,6 +137,23 @@ export class LightShowService {
     private raveChaseIndex = 0;
     private raveChaseSignature = '';
 
+    // ========== BEAT DELIVERY DIAGNOSTICS ==========
+    // Counts how many beats survive the renderer -> main -> light-loop pipeline.
+    // beatsReceived: payload-level rising edges of beat_detected seen by updateAudioData
+    // (rAF polling is faster than the analyzer's beat window, so the same beat can
+    // arrive as beat_detected=true in more than one consecutive payload; only the
+    // false->true transition is counted).
+    // beatsConsumed: beats the light loop actually acted on (its own rising edge).
+    private beatsReceived = 0;
+    private beatsConsumed = 0;
+    private lastReceivedBeatFlag = false;
+    private readonly beatDebugLogging = process.env.NODE_SHOW_BEAT_DEBUG === '1';
+    private lastBeatDebugLogTime = 0;
+    // Sticky latch set on the payload-level beat rising edge and consumed by the
+    // next light-loop frame, so a short-lived beat_detected=true payload can't be
+    // overwritten and lost before the (slower) light loop ever reads it.
+    private pendingBeat = false;
+
     // Moving head control (delegated to MovingHeadController)
     private debugFrameCount: number = 0;
 
@@ -431,6 +448,16 @@ export class LightShowService {
             this.lastFrameTimestamp = now;
             this.debugFrameCount++;
 
+            // Consume the sticky beat latch for this frame. The renderer polls
+            // (~16.7ms) faster than this light loop ticks (50ms) and every payload
+            // overwrites currentAudioData, so without latching a beat's brief
+            // beat_detected=true window can be clobbered by a later false payload
+            // before this loop ever reads it. pendingBeat is set on the
+            // payload-level rising edge in updateAudioData and is guaranteed to
+            // stay true until a frame actually consumes it here.
+            const latchedBeat = this.pendingBeat;
+            this.pendingBeat = false;
+
             let musicInfo: MusicData = {
                 tempo: 50,
                 energy: 0,
@@ -439,10 +466,11 @@ export class LightShowService {
             };
 
             if (this.currentAudioData) {
-                // Using real audio data for lighting effects
+                // Using real audio data for lighting effects - use the latched beat
+                // so a beat can't be lost between light frames (see comment above).
                 musicInfo = {
                     ...this.currentAudioData,
-                    beat_detected: this.currentAudioData.beat_detected ?? false,
+                    beat_detected: latchedBeat,
                 };
             } else {
                 const time = now / 1000;
@@ -525,6 +553,16 @@ export class LightShowService {
             const beatRisingEdge = beatDetected && !this.lastBeatDetected;
             if (beatRisingEdge) {
                 this.patternEngine.incrementBeatCounter();
+                this.beatsConsumed++;
+            }
+
+            if (this.beatDebugLogging && now - this.lastBeatDebugLogTime >= 5000) {
+                this.lastBeatDebugLogTime = now;
+                const survivalPct =
+                    this.beatsReceived > 0 ? ((this.beatsConsumed / this.beatsReceived) * 100).toFixed(1) : '0.0';
+                console.log(
+                    `[BEAT DEBUG] received=${this.beatsReceived} consumed=${this.beatsConsumed} survival=${survivalPct}%`,
+                );
             }
 
             // NEW: Advance 4-step beat pattern on each beat
@@ -1196,6 +1234,11 @@ export class LightShowService {
         this.dmxController.disconnectHardware();
         this.channelContext = {};
         this.channelClampLog = {};
+        this.beatsReceived = 0;
+        this.beatsConsumed = 0;
+        this.lastReceivedBeatFlag = false;
+        this.lastBeatDebugLogTime = 0;
+        this.pendingBeat = false;
     }
 
     public setEffect(_effectName: string): void {
@@ -1203,8 +1246,25 @@ export class LightShowService {
     }
 
     public updateAudioData(audioData: MusicData): void {
-        // Audio data received for lighting processing
+        // Audio data received for lighting processing.
+        // Count a payload-level rising edge (false -> true) of beat_detected as one
+        // beat ARRIVAL. The renderer polls faster than the analyzer's beat window, so
+        // the same beat can appear as beat_detected=true in multiple consecutive
+        // payloads; only the transition is counted so each real beat counts once.
+        const incomingBeat = Boolean(audioData.beat_detected);
+        if (incomingBeat && !this.lastReceivedBeatFlag) {
+            this.beatsReceived++;
+            // Latch the beat so the light loop can't miss it even if a later
+            // payload (arriving before the next 50ms frame) overwrites it with false.
+            this.pendingBeat = true;
+        }
+        this.lastReceivedBeatFlag = incomingBeat;
         this.currentAudioData = audioData;
+    }
+
+    /** Beat delivery diagnostics: how many beats arrived vs. were consumed by the light loop. */
+    public getBeatDeliveryStats(): { received: number; consumed: number } {
+        return { received: this.beatsReceived, consumed: this.beatsConsumed };
     }
 
     public setSilenceSettings(threshold: number, durationSeconds: number): void {

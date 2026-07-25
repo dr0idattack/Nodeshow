@@ -996,3 +996,85 @@ describe('LightShowService helpers', () => {
     });
 
 });
+
+describe('LightShowService beat delivery pipeline', () => {
+    /**
+     * Replays the real renderer -> main -> light-loop pipeline timing with fake
+     * timers: WebAudioAnalyzer processes on a 21ms interval and holds
+     * beat_detected=true for one 21ms window per beat (renderer/WebAudioAnalyzer.js
+     * ~line 335-347); the renderer polls it via requestAnimationFrame every
+     * ~16.7ms and forwards each payload through LightShowService.updateAudioData,
+     * which overwrites currentAudioData exactly as src/main.ts's
+     * 'audio-data-from-renderer' handler does; the light loop consumes
+     * currentAudioData on its own 50ms setInterval.
+     */
+    function simulateBeatDelivery(
+        totalMs: number,
+        beatPeriodMs: number,
+        beatWindowMs: number,
+    ): { received: number; consumed: number } {
+        const service = new LightShowService();
+        (service as any).dmxController.lightsConfig = {
+            lights: {
+                wash1: {
+                    name: 'Wash 1',
+                    type: 'Wash',
+                    channels: { red: 1, green: 2, blue: 3, dimmer: 4 },
+                },
+            },
+        };
+
+        service.start();
+
+        // Advance past the 2s startup warmup (LightShowService forces
+        // beat_detected=false for the first startupWarmupDurationMs) before the
+        // timed beat simulation begins, so the measurement isolates the
+        // delivery-pipeline race this task is about from that separate gating.
+        vi.advanceTimersByTime(2000);
+
+        const pollIntervalMs = 16.7;
+        let nextPollAt = 0;
+        for (let t = 0; t < totalMs; t++) {
+            if (t >= nextPollAt) {
+                const beatDetected = t % beatPeriodMs < beatWindowMs;
+                service.updateAudioData({
+                    tempo: 120,
+                    energy: 0.6,
+                    frequencies: { bass: 0.45, mid: 0.4, treble: 0.35 },
+                    beat_detected: beatDetected,
+                });
+                nextPollAt += pollIntervalMs;
+            }
+            vi.advanceTimersByTime(1);
+        }
+
+        const stats = service.getBeatDeliveryStats();
+        service.stop();
+        return stats;
+    }
+
+    it('counts every beat as received (payload-level rising edge)', () => {
+        vi.useFakeTimers();
+        // 120 BPM => beats every 500ms; over 5000ms that is 10 beats. The 21ms
+        // analyzer window is wider than the ~16.7ms poll gap, so no beat window
+        // can be skipped entirely by the renderer's polling loop.
+        const stats = simulateBeatDelivery(5000, 500, 21);
+        vi.useRealTimers();
+
+        expect(stats.received).toBe(10);
+    });
+
+    it('delivers every received beat to the light loop (no beat lost between light frames)', () => {
+        vi.useFakeTimers();
+        const stats = simulateBeatDelivery(5000, 500, 21);
+        vi.useRealTimers();
+
+        // Before the pendingBeat latch this measured consumed=0 of received=10:
+        // the light loop's 50ms tick period is an exact multiple of the 500ms
+        // beat period, so every beat window opened right on a tick boundary and
+        // was overwritten by a later (false) payload before the *next* tick ever
+        // read it - total loss, not just the ~42% naive average-case estimate.
+        expect(stats.received).toBe(10);
+        expect(stats.consumed).toBe(stats.received);
+    });
+});
