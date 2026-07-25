@@ -354,4 +354,28 @@ describe('AudioEventDetector', () => {
             expect(events).toEqual([]);
         });
     });
+
+    describe('input queue bounds', () => {
+        it('computes required input samples for the input sample rate', () => {
+            const detector = new AudioEventDetector();
+            expect((detector as any).requiredInputSamples(44100)).toBe(42998);
+            expect((detector as any).requiredInputSamples(16000)).toBe(15600);
+        });
+
+        it('does not grow the audio queue without bound when no model is loaded', async () => {
+            const detector = new AudioEventDetector();
+            const now = Date.now();
+
+            for (let i = 0; i < 300; i++) {
+                await detector.processFrame({
+                    samples: new Float32Array(1024),
+                    sampleRate: 44100,
+                    timestamp: now + i * 16,
+                });
+            }
+
+            const bound = 2 * (detector as any).requiredInputSamples(44100);
+            expect(detector.getQueuedSampleCount()).toBeLessThanOrEqual(bound);
+        });
+    });
 });

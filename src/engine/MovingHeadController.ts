@@ -9,7 +9,7 @@
  */
 
 import type { ReactivityMode } from './ReactivityProfiles';
-import { getMovingHeadHoldMs } from './ReactivityProfiles';
+import { getMovingHeadHoldMs, MODE_CONFIGS } from './ReactivityProfiles';
 import type { EventEffect } from './EventEffectManager';
 
 export interface MovingHeadState {
@@ -61,7 +61,7 @@ export type MovingHeadPattern = 'sweep' | 'circle' | 'bounce' | 'figure8' | 'ran
 export class MovingHeadController {
     private states: { [lightId: string]: MovingHeadState } = {};
     private syncMode: boolean = false;
-    private nextSyncToggleTime: number = 0;
+    private nextSyncToggleTime: number | null = null;
     private pattern: MovingHeadPattern = 'sweep';
     private speed: number = 1.0;
     private dimmerLevel: number = 0.5;
@@ -108,10 +108,13 @@ export class MovingHeadController {
 
         const state = this.states[lightId];
         const timeSinceLastMove = now - state.lastMoveTime;
-        const timeTriggerMs = getMovingHeadHoldMs(mode);
+        const timeTriggerMs = getMovingHeadHoldMs(mode) / this.speed;
 
-        // Toggle sync mode on schedule
-        if (now >= this.nextSyncToggleTime) {
+        // Schedule the first sync toggle without immediately flipping into sync mode.
+        if (this.nextSyncToggleTime === null) {
+            this.nextSyncToggleTime = now + SYNC_TOGGLE_MIN_MS + (now % SYNC_TOGGLE_VARIANCE_MS);
+        } else if (now >= this.nextSyncToggleTime) {
+            // Toggle sync mode on schedule
             this.syncMode = !this.syncMode;
             this.nextSyncToggleTime = now + SYNC_TOGGLE_MIN_MS + (now % SYNC_TOGGLE_VARIANCE_MS);
             if (this.verboseLogging) {
@@ -125,12 +128,11 @@ export class MovingHeadController {
 
         if (shouldMove && timeSinceLastMove > MIN_MOVE_INTERVAL_MS) {
             state.lastMoveTime = now;
+            state.phase = (state.phase + 1) % 8;
 
-            const positions = this.syncMode ? SYNC_MODE_POSITIONS : isFirst ? HEAD1_POSITIONS : HEAD2_POSITIONS;
-
-            state.phase = (state.phase + 1) % positions.pan.length;
-            state.targetPan = positions.pan[state.phase];
-            state.targetTilt = positions.tilt[state.phase];
+            const position = this.computePatternPosition(this.pattern, state.phase, isFirst, this.syncMode);
+            state.targetPan = position.pan;
+            state.targetTilt = position.tilt;
 
             if (this.verboseLogging) {
                 const syncLabel = this.syncMode ? '[SYNC]' : '';
@@ -159,19 +161,64 @@ export class MovingHeadController {
             tilt = 100;
         }
 
-        // Rave mode: tighten the range for more focused beams
-        if (mode === 'rave') {
-            const centerPan = 128;
-            const centerTilt = 118;
-            pan = Math.round(centerPan + (pan - centerPan) * 0.6);
-            tilt = Math.round(centerTilt + (tilt - centerTilt) * 0.6);
-        }
+        // Compress excursion around center based on the mode's configured move range.
+        const centerPan = 128;
+        const centerTilt = 118;
+        const moveRange = MODE_CONFIGS[mode].mhMoveRange;
+        pan = centerPan + (pan - centerPan) * moveRange;
+        tilt = centerTilt + (tilt - centerTilt) * moveRange;
 
         // Clamp to safe ranges (full 0-255 for both pan and tilt)
         pan = Math.max(0, Math.min(255, Math.round(pan)));
         tilt = Math.max(0, Math.min(255, Math.round(tilt)));
 
         return { pan, tilt, dimmer: 1.0 };
+    }
+
+    /**
+     * Compute theta (radians, 0..2π) for phase-driven patterns. The second
+     * head is offset by half a cycle when the heads are moving independently.
+     */
+    private computeTheta(phase: number, isFirst: boolean, syncMode: boolean): number {
+        const offset = !isFirst && !syncMode ? Math.PI : 0;
+        return (phase / 8) * 2 * Math.PI + offset;
+    }
+
+    /**
+     * Compute the target pan/tilt for the given pattern at a discrete move step.
+     */
+    private computePatternPosition(
+        pattern: MovingHeadPattern,
+        phase: number,
+        isFirst: boolean,
+        syncMode: boolean,
+    ): { pan: number; tilt: number } {
+        switch (pattern) {
+            case 'center':
+                return { pan: 128, tilt: 120 };
+            case 'circle': {
+                const theta = this.computeTheta(phase, isFirst, syncMode);
+                return { pan: 128 + 110 * Math.cos(theta), tilt: 120 + 50 * Math.sin(theta) };
+            }
+            case 'figure8': {
+                const theta = this.computeTheta(phase, isFirst, syncMode);
+                return { pan: 128 + 110 * Math.sin(theta), tilt: 120 + 50 * Math.sin(2 * theta) };
+            }
+            case 'bounce': {
+                const t = phase / 8;
+                const tri = t < 0.5 ? t * 2 : 2 - t * 2;
+                return { pan: 128 + (tri * 2 - 1) * 110, tilt: 110 };
+            }
+            case 'random':
+            case 'strobe_pos':
+                return { pan: Math.random() * 255, tilt: 60 + Math.random() * 120 };
+            case 'sweep':
+            default: {
+                const positions = syncMode ? SYNC_MODE_POSITIONS : isFirst ? HEAD1_POSITIONS : HEAD2_POSITIONS;
+                const index = phase % positions.pan.length;
+                return { pan: positions.pan[index], tilt: positions.tilt[index] };
+            }
+        }
     }
 
     /**
@@ -229,6 +276,6 @@ export class MovingHeadController {
     reset(): void {
         this.states = {};
         this.syncMode = false;
-        this.nextSyncToggleTime = 0;
+        this.nextSyncToggleTime = null;
     }
 }

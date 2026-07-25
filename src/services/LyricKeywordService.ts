@@ -71,7 +71,12 @@ function normalizeKeywords(keywords: string[]): string[] {
     return keywords.map((keyword) => keyword.trim().toLowerCase()).filter((keyword) => keyword.length > 0);
 }
 
-function matchKeyword(text: string, keyword: string): boolean {
+function compileKeywordRegex(keyword: string): RegExp {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\b${escaped}\\b`, 'i');
+}
+
+function matchKeyword(text: string, keyword: string, regex: RegExp | null): boolean {
     if (!keyword) {
         return false;
     }
@@ -80,9 +85,7 @@ function matchKeyword(text: string, keyword: string): boolean {
         return text.includes(keyword);
     }
 
-    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`\\b${escaped}\\b`, 'i');
-    return regex.test(text);
+    return regex ? regex.test(text) : false;
 }
 
 export class LyricKeywordService {
@@ -93,6 +96,7 @@ export class LyricKeywordService {
         rules: [],
     };
     private lastTriggerByRule: Record<string, number> = {};
+    private keywordRegexCache: Map<string, RegExp> = new Map();
 
     constructor(config?: Partial<LyricKeywordConfig>) {
         if (config) {
@@ -119,10 +123,23 @@ export class LyricKeywordService {
                 keywords: normalizeKeywords(rule.keywords || []),
             })),
         };
+
+        this.keywordRegexCache = new Map();
+        for (const rule of this.config.rules) {
+            for (const keyword of rule.keywords) {
+                if (!keyword.includes(' ') && !this.keywordRegexCache.has(keyword)) {
+                    this.keywordRegexCache.set(keyword, compileKeywordRegex(keyword));
+                }
+            }
+        }
     }
 
     processTranscript(text: string, confidence: number = 1, timestamp: number = Date.now()): AudioEvent[] {
         if (!this.config.enabled || !text || this.config.rules.length === 0) {
+            return [];
+        }
+
+        if (confidence < this.config.minConfidence) {
             return [];
         }
 
@@ -142,15 +159,13 @@ export class LyricKeywordService {
                 continue;
             }
 
-            if (confidence < this.config.minConfidence) {
-                continue;
-            }
-
             const matched = rule.keywords.some((keyword) => {
                 if (keyword.includes(' ')) {
-                    return matchKeyword(tailWindow, keyword);
+                    return matchKeyword(tailWindow, keyword, null);
                 }
-                return lastWord.length > 0 && matchKeyword(lastWord, keyword);
+                return (
+                    lastWord.length > 0 && matchKeyword(lastWord, keyword, this.keywordRegexCache.get(keyword) ?? null)
+                );
             });
             if (!matched) {
                 continue;

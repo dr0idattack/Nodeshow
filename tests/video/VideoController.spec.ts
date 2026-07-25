@@ -42,10 +42,12 @@ describe('VideoController visualization', () => {
 
     it('initializes particle modes when canvas is present', () => {
         const controller = new VideoController();
-        const canvas = createMockCanvas(createMockContext());
+        const ctx = createMockContext();
+        const canvas = createMockCanvas(ctx);
         const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
         (controller as any).visualizationState.canvas = canvas;
+        (controller as any).visualizationState.context = ctx;
 
         expect(controller.setVisualizationMode('particles')).toBe(true);
         expect((controller as any).visualizationState.particles.length).toBe(120);

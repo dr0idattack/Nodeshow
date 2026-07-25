@@ -1131,7 +1131,7 @@ ipcMain.on('audio-data-from-renderer', (event, audioData) => {
         }
     }
 
-    if (visualizationWindow) {
+    if (visualizationWindow && audioData) {
         const frequencyData = audioData.frequencies || {};
         const audioPayload = {
             level: Math.min(1, (audioData.current_level ?? audioData.level ?? 0) * gainBoost),
@@ -1144,10 +1144,12 @@ ipcMain.on('audio-data-from-renderer', (event, audioData) => {
             confidence: audioData.confidence ?? 0,
         };
 
-        visualizationWindow.webContents.send('audio-data-update', {
-            audio: audioPayload,
-            visualization: visualizationSnapshot,
-        });
+        if (!visualizationWindow.isDestroyed()) {
+            visualizationWindow.webContents.send('audio-data-update', {
+                audio: audioPayload,
+                visualization: visualizationSnapshot,
+            });
+        }
     }
 });
 

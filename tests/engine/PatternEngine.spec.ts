@@ -57,6 +57,28 @@ describe('PatternEngine', () => {
             }
             expect(engine.getPatternStep()).toBe(0); // Should wrap around
         });
+
+        it('advances deterministically and updates pattern color in raw mode', () => {
+            // Raw mode has beatsPerStep: 0 and colorChangeFrequency: 0. Unguarded,
+            // `patternStep % 0` is NaN, so `NaN === 0` is always false and the
+            // color-change branch silently never fires.
+            const rawPalette: SongPalette = {
+                primaryName: 'green',
+                secondaryName: 'blue',
+                primary: { r: 0, g: 1, b: 0 },
+                secondary: { r: 0, g: 0, b: 1 },
+            };
+
+            expect(engine.getCurrentPatternColor()).toEqual({ r: 1, g: 0, b: 0 });
+
+            engine.advancePatternOnBeat(0, true, 'raw', 120, rawPalette);
+
+            const step = engine.getPatternStep();
+            expect(Number.isNaN(step)).toBe(false);
+            expect(step).toBeGreaterThanOrEqual(0);
+            expect(step).toBeLessThanOrEqual(3);
+            expect(engine.getCurrentPatternColor()).toEqual(rawPalette.primary);
+        });
     });
 
     describe('incrementBeatCounter', () => {
@@ -275,6 +297,25 @@ describe('PatternEngine', () => {
             const newPattern = engine.getGroupPatternState('wash')?.activePattern;
             // Pattern may or may not have changed depending on timing
             expect(newPattern).toBeDefined();
+        });
+
+        it('keeps a random pattern selection stable on the next frame instead of reverting to the sequence', () => {
+            const now = Date.now();
+            engine.resetGroupPatterns(now, testPalette, 'rave');
+
+            // Force an advance with randomStrength=1 so the group is forced into 'random'.
+            let t = now;
+            let sawRandom = false;
+            for (let i = 0; i < 20 && !sawRandom; i++) {
+                t += 1000;
+                engine.updateGroupPatterns(t, 120, true, 'rave', testPalette, 1);
+                sawRandom = engine.getGroupPatternState('wash')?.activePattern === 'random';
+            }
+            expect(sawRandom).toBe(true);
+
+            // Next frame: no beat, no time progress - state should NOT revert to the sequence entry.
+            engine.updateGroupPatterns(t, 120, false, 'rave', testPalette, 1);
+            expect(engine.getGroupPatternState('wash')?.activePattern).toBe('random');
         });
 
         it('refreshes sequences when the mode changes', () => {

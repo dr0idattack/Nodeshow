@@ -167,13 +167,16 @@ export class AudioEventDetector {
         const now = frame.timestamp;
 
         this.enqueueSamples(frame.samples);
+        const required = this.requiredInputSamples(frame.sampleRate);
+        this.trimQueue(required * 2);
+
         this.detectCustomEvents(frame, events);
 
-        if (!this.model || this.inferenceInFlight || !this.shouldRunInference(now)) {
+        if (!this.model || this.inferenceInFlight || this.queuedSamples < required || !this.shouldRunInference(now)) {
             return events;
         }
 
-        const windowSamples = this.dequeueWindowSamples(TARGET_WINDOW_SAMPLES);
+        const windowSamples = this.dequeueWindowSamples(required);
         if (!windowSamples) {
             return events;
         }
@@ -208,6 +211,38 @@ export class AudioEventDetector {
     private enqueueSamples(samples: Float32Array): void {
         this.audioQueue.push(samples);
         this.queuedSamples += samples.length;
+    }
+
+    /**
+     * Number of samples, at the given input sample rate, needed to produce
+     * TARGET_WINDOW_SAMPLES worth of audio after resampling to TARGET_SAMPLE_RATE.
+     */
+    private requiredInputSamples(sampleRate: number): number {
+        if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+            return TARGET_WINDOW_SAMPLES;
+        }
+        return Math.max(1, Math.round(TARGET_WINDOW_SAMPLES * (sampleRate / TARGET_SAMPLE_RATE)));
+    }
+
+    /**
+     * Drop the oldest queued samples until the queue is at or below maxSamples.
+     */
+    private trimQueue(maxSamples: number): void {
+        while (this.queuedSamples > maxSamples && this.audioQueue.length > 0) {
+            const excess = this.queuedSamples - maxSamples;
+            const chunk = this.audioQueue[0];
+            if (chunk.length <= excess) {
+                this.audioQueue.shift();
+                this.queuedSamples -= chunk.length;
+            } else {
+                this.audioQueue[0] = chunk.subarray(excess);
+                this.queuedSamples -= excess;
+            }
+        }
+    }
+
+    public getQueuedSampleCount(): number {
+        return this.queuedSamples;
     }
 
     private dequeueWindowSamples(windowSize: number): Float32Array | null {

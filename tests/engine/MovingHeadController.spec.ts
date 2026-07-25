@@ -130,6 +130,21 @@ describe('MovingHeadController', () => {
             // The actual difference depends on initial position
             expect(ravePos).toBeDefined();
         });
+
+        it('compresses movement range more in rave mode than medium mode', () => {
+            controller.setPattern('circle');
+            controller.getState('moving1', 'medium', false, 0);
+            const mediumPos = controller.getState('moving1', 'medium', true, 6000);
+
+            controller.reset();
+            controller.setPattern('circle');
+            controller.getState('moving1', 'rave', false, 0);
+            const ravePos = controller.getState('moving1', 'rave', true, 6000);
+
+            const mediumExcursion = Math.abs(mediumPos.pan - 128);
+            const raveExcursion = Math.abs(ravePos.pan - 128);
+            expect(raveExcursion).toBeLessThan(mediumExcursion);
+        });
     });
 
     describe('setPattern / getPattern', () => {
@@ -140,6 +155,29 @@ describe('MovingHeadController', () => {
                 controller.setPattern(pattern);
                 expect(controller.getPattern()).toBe(pattern);
             }
+        });
+
+        it('pins position to center when pattern is center', () => {
+            controller.setPattern('center');
+            controller.getState('moving1', 'medium', false, 0);
+            const moved = controller.getState('moving1', 'medium', true, 6000);
+
+            expect(moved.pan).toBe(128);
+            expect(moved.tilt).toBe(120);
+        });
+
+        it('produces positions on the circle pattern', () => {
+            controller.setPattern('circle');
+            controller.getState('moving1', 'medium', false, 0);
+            const moved = controller.getState('moving1', 'medium', true, 6000);
+
+            // First move advances phase from 0 to 1 (isFirst, not sync mode -> no offset)
+            const theta = (1 / 8) * 2 * Math.PI;
+            const expectedPan = Math.round(128 + 110 * Math.cos(theta));
+            const expectedTilt = Math.round(120 + 50 * Math.sin(theta));
+
+            expect(moved.pan).toBe(expectedPan);
+            expect(moved.tilt).toBe(expectedTilt);
         });
     });
 
@@ -160,6 +198,20 @@ describe('MovingHeadController', () => {
         it('clamps speed to maximum 5.0', () => {
             controller.setSpeed(10);
             expect(controller.getSpeed()).toBe(5.0);
+        });
+
+        it('scales the effective move interval by speed', () => {
+            const initial = controller.getState('moving1', 'medium', false, 0);
+            const stillWaiting = controller.getState('moving1', 'medium', true, 3000);
+            // Default speed: medium hold is 5500ms, 3000ms elapsed should not trigger a move.
+            expect(stillWaiting.pan).toBe(initial.pan);
+
+            controller.reset();
+            controller.setSpeed(2);
+            const initial2 = controller.getState('moving1', 'medium', false, 0);
+            const movedEarly = controller.getState('moving1', 'medium', true, 3000);
+            // At 2x speed, effective hold is 2750ms, so 3000ms elapsed should trigger a move.
+            expect(movedEarly.pan).not.toBe(initial2.pan);
         });
     });
 
@@ -185,14 +237,22 @@ describe('MovingHeadController', () => {
             expect(controller.isSyncMode()).toBe(false);
         });
 
-        it('toggles sync mode after enough time', () => {
-            // Initial state
-            const initialSync = controller.isSyncMode();
+        it('does not immediately flip into sync mode on the first getState call', () => {
+            // nextSyncToggleTime starts at 0, so `now >= nextSyncToggleTime` was
+            // trivially true on the very first call regardless of `now`.
+            controller.getState('moving1', 'medium', false, 0);
+            expect(controller.isSyncMode()).toBe(false);
+        });
 
-            // Trigger state check with large time value to force sync toggle
+        it('toggles sync mode after enough time', () => {
+            // The first call only schedules the toggle window; it must not flip immediately.
+            controller.getState('moving1', 'medium', false, 0);
+            const initialSync = controller.isSyncMode();
+            expect(initialSync).toBe(false);
+
+            // A later call, once the scheduled toggle time has passed, should flip it.
             controller.getState('moving1', 'medium', false, 50000);
 
-            // Sync should have toggled
             expect(controller.isSyncMode()).toBe(!initialSync);
         });
     });
@@ -211,9 +271,9 @@ describe('MovingHeadController', () => {
         });
 
         it('resets sync mode to false', () => {
-            // Force sync mode toggle
+            // Schedule and pass the sync toggle window.
+            controller.getState('moving1', 'medium', false, 0);
             controller.getState('moving1', 'medium', false, 50000);
-            const syncBefore = controller.isSyncMode();
 
             controller.reset();
 

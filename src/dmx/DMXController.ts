@@ -221,13 +221,6 @@ export class DMXController {
     public updateAllChannels(channels: { [key: number]: number }): void {
         if (this.writeDebugEnabled) {
             this.logWriteCadence(channels);
-        } else {
-            for (const [channelStr, value] of Object.entries(channels)) {
-                const channel = Number(channelStr);
-                if (channel >= 1 && channel <= 512) {
-                    this.lastChannelSnapshot[channel] = Math.max(0, Math.min(255, value));
-                }
-            }
         }
 
         // Use dmx library driver if available (preferred), otherwise custom SerialDMX

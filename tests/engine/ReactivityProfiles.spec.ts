@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
     getReactivityProfile,
     normalizeReactivityMode,
-    getMovingHeadIntensityBoost,
-    getMovingHeadSpeedMultiplier,
     getMovingHeadHoldMs,
     MODE_CONFIGS,
     ReactivityMode,
@@ -39,14 +37,7 @@ describe('ReactivityProfiles', () => {
         it('returns a profile for easy mode', () => {
             const profile = getReactivityProfile('easy');
             expect(profile).toBeDefined();
-            expect(profile.intensityBoost).toBeLessThan(1);
             expect(profile.beatGain).toBeLessThan(1);
-        });
-
-        it('returns a profile for medium mode', () => {
-            const profile = getReactivityProfile('medium');
-            expect(profile).toBeDefined();
-            expect(profile.intensityBoost).toBeGreaterThan(1);
         });
 
         it('returns a profile for very_reactive mode', () => {
@@ -55,27 +46,15 @@ describe('ReactivityProfiles', () => {
             expect(profile.beatGain).toBeGreaterThan(1);
         });
 
-        it('returns a profile for rave mode with highest intensity', () => {
+        it('returns a profile for rave mode with highest beat gain', () => {
             const profile = getReactivityProfile('rave');
             const mediumProfile = getReactivityProfile('medium');
-            expect(profile.intensityBoost).toBeGreaterThan(mediumProfile.intensityBoost);
             expect(profile.beatGain).toBeGreaterThan(mediumProfile.beatGain);
         });
 
         it('has all required profile properties', () => {
             const profile = getReactivityProfile('medium');
-            expect(profile.intensityBoost).toBeDefined();
-            expect(profile.intensitySmoothing).toBeDefined();
             expect(profile.beatGain).toBeDefined();
-            expect(profile.washBaseSwing).toBeDefined();
-            expect(profile.washMotion).toBeDefined();
-            expect(profile.washBeatImpact).toBeDefined();
-            expect(profile.washBlendResponse).toBeDefined();
-            expect(profile.parMotion).toBeDefined();
-            expect(profile.parBeatImpact).toBeDefined();
-            expect(profile.parBlendResponse).toBeDefined();
-            expect(profile.accentProbabilityBase).toBeDefined();
-            expect(profile.accentProbabilityBeat).toBeDefined();
             expect(profile.channelSmoothingMultiplier).toBeDefined();
         });
     });
@@ -93,39 +72,6 @@ describe('ReactivityProfiles', () => {
             expect(normalizeReactivityMode('')).toBe('medium');
             expect(normalizeReactivityMode(null)).toBe('medium');
             expect(normalizeReactivityMode(undefined)).toBe('medium');
-        });
-    });
-
-    describe('getMovingHeadIntensityBoost', () => {
-        it('returns increasing boosts from easy to rave', () => {
-            const easy = getMovingHeadIntensityBoost('easy');
-            const medium = getMovingHeadIntensityBoost('medium');
-            const reactive = getMovingHeadIntensityBoost('very_reactive');
-            const rave = getMovingHeadIntensityBoost('rave');
-
-            expect(easy).toBeLessThan(medium);
-            expect(medium).toBeLessThan(reactive);
-            expect(reactive).toBeLessThan(rave);
-        });
-
-        it('returns values greater than 0', () => {
-            const modes: ReactivityMode[] = ['easy', 'medium', 'very_reactive', 'rave'];
-            modes.forEach((mode) => {
-                expect(getMovingHeadIntensityBoost(mode)).toBeGreaterThan(0);
-            });
-        });
-    });
-
-    describe('getMovingHeadSpeedMultiplier', () => {
-        it('returns increasing speed from easy to rave', () => {
-            const easy = getMovingHeadSpeedMultiplier('easy');
-            const medium = getMovingHeadSpeedMultiplier('medium');
-            const reactive = getMovingHeadSpeedMultiplier('very_reactive');
-            const rave = getMovingHeadSpeedMultiplier('rave');
-
-            expect(easy).toBeLessThan(medium);
-            expect(medium).toBeLessThan(reactive);
-            expect(reactive).toBeLessThan(rave);
         });
     });
 

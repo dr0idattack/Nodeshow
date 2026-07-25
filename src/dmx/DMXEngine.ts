@@ -279,11 +279,7 @@ export class DMXEngine {
             }
         }
 
-        if (isCurrentlyOn && wantsOn) {
-            return this.applyStepClamp(state.value, clampedDesired);
-        }
-
-        if (!isCurrentlyOn && wantsOn) {
+        if (wantsOn) {
             return this.applyStepClamp(state.value, clampedDesired);
         }
 

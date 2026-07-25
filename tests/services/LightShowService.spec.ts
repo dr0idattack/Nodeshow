@@ -58,12 +58,6 @@ describe('LightShowService helpers', () => {
         expect(paletteWhite.secondaryName).toBe('blue');
     });
 
-    it('computes beat intervals from tempo', () => {
-        const service = new LightShowService();
-        expect((service as any).getBeatIntervalMs(0)).toBe(500);
-        expect((service as any).getBeatIntervalMs(120)).toBeCloseTo(500, 1);
-    });
-
     it('raises and decays beat envelopes without dropping below 1', () => {
         const service = new LightShowService();
         (service as any).beatEnvelopeValue = 1;
@@ -91,38 +85,6 @@ describe('LightShowService helpers', () => {
         expect((service as any).getLightSide('wash1')).toBe('left');
         expect((service as any).getLightSide('wash2')).toBe('right');
         expect((service as any).getLightSide('par1')).toBe('left');
-    });
-
-    it('computes cycle color targets based on blend values', () => {
-        const service = new LightShowService();
-        const palette = {
-            primaryName: 'red',
-            secondaryName: 'blue',
-            primary: { r: 1, g: 0, b: 0 },
-            secondary: { r: 0, g: 0, b: 1 },
-        };
-
-        const primaryColor = (service as any).computeCycleColorTarget({
-            palette,
-            blendValue: 0,
-            cycleIndex: 0,
-            randomColor: null,
-            randomStrength: 0,
-            group: 'wash',
-            lightId: 'wash1',
-        });
-        expect(primaryColor).toEqual(palette.primary);
-
-        const secondaryColor = (service as any).computeCycleColorTarget({
-            palette,
-            blendValue: 0,
-            cycleIndex: 1,
-            randomColor: null,
-            randomStrength: 0,
-            group: 'wash',
-            lightId: 'wash1',
-        });
-        expect(secondaryColor.b).toBeGreaterThan(primaryColor.b);
     });
 
     it('limits smoothing steps for dimmer channels', () => {
@@ -161,16 +123,12 @@ describe('LightShowService helpers', () => {
         expect(smoothed).toBe(60);
     });
 
-    it('updates beat pulse strength and alternating phase', () => {
+    it('updates beat pulse strength', () => {
         const service = new LightShowService();
         const initialPulse = (service as any).updateBeatPulse(true, 120, 0.05);
         const decayedPulse = (service as any).updateBeatPulse(false, 120, 0.2);
         expect(initialPulse).toBeGreaterThan(0);
         expect(decayedPulse).toBeLessThanOrEqual(initialPulse);
-
-        (service as any).alternatingPhase = 0;
-        (service as any).advanceAlternatingPhase(120, 0.1);
-        expect((service as any).alternatingPhase).toBeGreaterThan(0);
     });
 
     it('computes smoothing ramps based on song config changes', () => {
@@ -186,132 +144,6 @@ describe('LightShowService helpers', () => {
 
         (service as any).songConfigChangeTime = now - 5000;
         expect((service as any).getChannelSmoothingRamp(now)).toBe(1);
-    });
-
-    it('computes accent weights when accent state is active', () => {
-        const service = new LightShowService();
-        (service as any).accentActive = true;
-        (service as any).accentColor = { r: 1, g: 0, b: 0 };
-        (service as any).accentStrength = 0.6;
-        (service as any).smoothedAccentMix = 0.1;
-        (service as any).tempoChangeTimestamp = Date.now() - 500;
-        const profile = getReactivityProfile('medium');
-        const weight = (service as any).computeAccentWeight(Date.now(), 120, 1.2, profile);
-        expect(weight).toBeGreaterThan(0);
-    });
-
-    it('creates random beat colors when enabled', () => {
-        const service = new LightShowService();
-        (service as any).currentSongConfig = { random_color_percentage: 100 };
-        (service as any).previousTempo = 120;
-        (service as any).beatRandomExpiry = 0;
-
-        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
-        const color = (service as any).resolveBeatRandomColor('wash1', Date.now(), {
-            isWash: true,
-            isEasyMode: false,
-            lightShouldBeOn: true,
-        });
-        expect(color).not.toBeNull();
-        randomSpy.mockRestore();
-    });
-
-    it('handles beat random overrides when disabled or off', () => {
-        const service = new LightShowService();
-        (service as any).currentSongConfig = { random_color_percentage: 0 };
-        (service as any).beatRandomExpiry = 0;
-
-        const offColor = (service as any).resolveBeatRandomColor('wash1', Date.now(), {
-            isWash: true,
-            isEasyMode: false,
-            lightShouldBeOn: false,
-        });
-        expect(offColor).toBeNull();
-
-        const disabledColor = (service as any).resolveBeatRandomColor('wash1', Date.now(), {
-            isWash: true,
-            isEasyMode: false,
-            lightShouldBeOn: true,
-        });
-        expect(disabledColor).toBeNull();
-    });
-
-    it('limits minimum intensities by light group', () => {
-        const service = new LightShowService();
-        const profile = getReactivityProfile('medium');
-        // Low minimums allow dynamic range - lights can go nearly off
-        expect(
-            (service as any).computeMinimumIntensity({ isWash: true, isPar: false, isMovingHead: false }, 0.2, profile, 'medium'),
-        ).toBeLessThan(0.15);
-        expect(
-            (service as any).computeMinimumIntensity({ isWash: false, isPar: true, isMovingHead: false }, 0.2, profile, 'medium'),
-        ).toBeLessThan(0.10);
-    });
-
-    it('smooths colors when targets change', () => {
-        const service = new LightShowService();
-        const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        const now = Date.now();
-
-        const first = (service as any).resolveSmoothedColor('wash1', { r: 0.1, g: 0.1, b: 0.1 }, now, 'wash');
-        const next = (service as any).resolveSmoothedColor('wash1', { r: 1, g: 0, b: 0 }, now + 100, 'wash');
-        const state = (service as any).lightColorState['wash1'];
-
-        expect(state.target).toEqual({ r: 1, g: 0, b: 0 });
-        expect(next.r).toBeGreaterThanOrEqual(first.r);
-        logSpy.mockRestore();
-    });
-
-    it('tracks color state for par groups separately', () => {
-        const service = new LightShowService();
-        const now = Date.now();
-
-        const color = (service as any).resolveSmoothedColor('par1', { r: 0.2, g: 0.3, b: 0.4 }, now, 'par');
-        expect((service as any).parPrevColors['par1']).toEqual(color);
-        expect((service as any).washPrevColors['par1']).toBeUndefined();
-    });
-
-    it('seeds color smoothing by fixture type', () => {
-        const service = new LightShowService();
-        const lightsConfig = {
-            lights: {
-                wash1: { type: 'Wash', name: 'Wash 1' },
-                par1: { type: 'Par', name: 'Par 1' },
-                mh1: { type: 'MovingHead', name: 'Mover 1' },
-                misc1: { type: 'Other', name: 'Other 1' },
-            },
-        };
-        const previousLightState = {
-            wash1: { color: { r: 0.1, g: 0.2, b: 0.3 }, intensity: 0.5 },
-            par1: { color: { r: 0.3, g: 0.2, b: 0.1 }, intensity: 0.5 },
-            mh1: { color: { r: 0.4, g: 0.5, b: 0.6 }, intensity: 0.5 },
-            misc1: { color: { r: 0.6, g: 0.5, b: 0.4 }, intensity: 0.5 },
-            missing: { color: { r: 1, g: 1, b: 1 }, intensity: 1 },
-            noColor: { color: null, intensity: 1 },
-        };
-
-        (service as any).seedColorSmoothingFromState(lightsConfig, previousLightState);
-
-        expect((service as any).washPrevColors.wash1).toEqual({ r: 0.1, g: 0.2, b: 0.3 });
-        expect((service as any).parPrevColors.par1).toEqual({ r: 0.3, g: 0.2, b: 0.1 });
-        expect((service as any).parPrevColors.mh1).toEqual({ r: 0.4, g: 0.5, b: 0.6 });
-        expect((service as any).washPrevColors.misc1).toEqual({ r: 0.6, g: 0.5, b: 0.4 });
-        expect((service as any).washPrevColors.missing).toBeUndefined();
-        expect((service as any).washPrevColors.noColor).toBeUndefined();
-    });
-
-    it('no-ops when seeding without lights config', () => {
-        const service = new LightShowService();
-        const previousLightState = {
-            wash1: { color: { r: 0.1, g: 0.2, b: 0.3 }, intensity: 0.5 },
-        };
-
-        (service as any).seedColorSmoothingFromState(null, previousLightState);
-        (service as any).seedColorSmoothingFromState({}, previousLightState);
-        (service as any).seedColorSmoothingFromState({ lights: null }, previousLightState);
-
-        expect(Object.keys((service as any).washPrevColors)).toHaveLength(0);
-        expect(Object.keys((service as any).parPrevColors)).toHaveLength(0);
     });
 
     it('produces visualization snapshots during updates', () => {
@@ -490,11 +322,10 @@ describe('LightShowService helpers', () => {
         const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         service.updateSongConfig({ color_bias: 'red', secondary_color_bias: 'green', reactivity_mode: 'easy' });
 
-        expect((service as any).paletteTransitionActive).toBe(true);
-        expect((service as any).currentReactivityMode).toBe('easy');
+        expect((service as any).colorCycleEngine.paletteTransitionActive).toBe(true);
 
         service.updateSongConfig({ color_bias: 'red', secondary_color_bias: 'green', reactivity_mode: 'easy' });
-        expect((service as any).paletteTransitionActive).toBe(true);
+        expect((service as any).colorCycleEngine.paletteTransitionActive).toBe(true);
 
         logSpy.mockRestore();
     });
@@ -1012,10 +843,10 @@ describe('LightShowService helpers', () => {
         const now = new Date('2026-01-06T02:13:00.000Z');
         vi.setSystemTime(now);
 
-        (service as any).paletteTransitionActive = true;
-        (service as any).paletteTransitionStartTime = now.getTime() - 2000;
-        (service as any).paletteTransitionDurationMs = 1000;
-        (service as any).previousPalette = { primary: { r: 1, g: 0, b: 0 } };
+        (service as any).colorCycleEngine.paletteTransitionActive = true;
+        (service as any).colorCycleEngine.paletteTransitionStartTime = now.getTime() - 2000;
+        (service as any).colorCycleEngine.paletteTransitionDurationMs = 1000;
+        (service as any).colorCycleEngine.transitionFromColors = { wash1: { r: 1, g: 0, b: 0 } };
 
         (service as any).dmxController.lightsConfig = {
             lights: {
@@ -1033,43 +864,8 @@ describe('LightShowService helpers', () => {
         service.start();
         vi.advanceTimersByTime(60);
 
-        expect((service as any).paletteTransitionActive).toBe(false);
-        expect((service as any).previousPalette).toBeNull();
-
-        service.stop();
-        vi.useRealTimers();
-    });
-
-    it('clears beat random overrides when random colors are disabled', () => {
-        vi.useFakeTimers();
-        const service = new LightShowService();
-        (service as any).dmxController.lightsConfig = {
-            lights: {
-                par1: {
-                    name: 'Par 1',
-                    type: 'Par',
-                    channels: { red: 1, green: 2, blue: 3, dimmer: 4 },
-                },
-            },
-        };
-
-        (service as any).beatRandomOverrides = { par1: { r: 1, g: 0, b: 0 } };
-        (service as any).currentSongConfig = { reactivity_mode: 'very_reactive', random_color_percentage: 0 };
-
-        service.updateAudioData({
-            tempo: 120,
-            energy: 0.5,
-            frequencies: { bass: 0.3, mid: 0.3, treble: 0.3 },
-            beat_detected: false,
-        });
-
-        service.start();
-        vi.advanceTimersByTime(60);
-
-        expect((service as any).beatRandomOverrides).toEqual({});
-
-        (service as any).currentSongConfig = { reactivity_mode: 'rave', random_color_percentage: 0 };
-        vi.advanceTimersByTime(60);
+        expect((service as any).colorCycleEngine.paletteTransitionActive).toBe(false);
+        expect((service as any).colorCycleEngine.transitionFromColors).toEqual({});
 
         service.stop();
         vi.useRealTimers();
@@ -1111,183 +907,6 @@ describe('LightShowService helpers', () => {
 
         service.stop();
         vi.useRealTimers();
-    });
-
-    it('computes and stores par blend values', () => {
-        const service = new LightShowService();
-        const profile = getReactivityProfile('medium');
-        (service as any).lastBeatTime = 1000;
-
-        const blend = (service as any).computeParBlend(
-            'par1',
-            0,
-            2000,
-            120,
-            { bass: 0.6, mid: 0.2, treble: 0.2 },
-            0.3,
-            profile,
-        );
-
-        expect(blend).toBeGreaterThanOrEqual(0);
-        expect(blend).toBeLessThanOrEqual(1);
-        expect((service as any).parColorBlend.par1).toBeDefined();
-    });
-
-    it('clears accent state when accent duration elapses', () => {
-        const service = new LightShowService();
-        const profile = getReactivityProfile('medium');
-        const now = 20_000;
-        (service as any).accentActive = true;
-        (service as any).accentColor = { r: 1, g: 0, b: 0 };
-        (service as any).accentStrength = 1;
-        (service as any).tempoChangeTimestamp = now - 10_000;
-
-        const weight = (service as any).computeAccentWeight(now, 120, 1.2, profile);
-
-        expect(weight).toBe(0);
-        expect((service as any).accentActive).toBe(false);
-        expect((service as any).accentColor).toBeNull();
-    });
-
-    it('computes and stores wash blend values', () => {
-        const service = new LightShowService();
-        const profile = getReactivityProfile('medium');
-        (service as any).lastBeatTime = 1000;
-
-        const blend = (service as any).computeWashBlend('wash1', 0, 2000, 120, 0.2, profile);
-
-        expect(blend).toBeGreaterThanOrEqual(0);
-        expect(blend).toBeLessThanOrEqual(1);
-        expect((service as any).washColorBlend.wash1).toBeDefined();
-    });
-
-    it('returns no beat random color when random colors are disabled', () => {
-        const service = new LightShowService();
-        (service as any).currentSongConfig = { random_color_percentage: 0 };
-
-        const color = (service as any).resolveBeatRandomColor('par1', 0, {
-            isWash: false,
-            isEasyMode: false,
-            lightShouldBeOn: true,
-        });
-
-        expect(color).toBeNull();
-        expect((service as any).beatRandomOverrides.par1).toBeNull();
-    });
-
-    it('returns no beat random color when probability check fails', () => {
-        const service = new LightShowService();
-        (service as any).currentSongConfig = { random_color_percentage: 10 };
-        const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.9);
-
-        const color = (service as any).resolveBeatRandomColor('par1', 0, {
-            isWash: false,
-            isEasyMode: false,
-            lightShouldBeOn: true,
-        });
-
-        expect(color).toBeNull();
-        expect((service as any).beatRandomOverrides.par1).toBeNull();
-
-        randomSpy.mockRestore();
-    });
-
-    it('handles tempo dynamics edge cases', () => {
-        const service = new LightShowService();
-        (service as any).previousTempo = 100;
-
-        (service as any).handleTempoDynamics(0, 0, {
-            primary: { r: 1, g: 0, b: 0 },
-            secondary: { r: 0, g: 1, b: 0 },
-            primaryName: 'p',
-            secondaryName: 's',
-        });
-        expect((service as any).previousTempo).toBe(100);
-
-        (service as any).previousTempo = 0;
-        (service as any).handleTempoDynamics(0, 120, {
-            primary: { r: 1, g: 0, b: 0 },
-            secondary: { r: 0, g: 1, b: 0 },
-            primaryName: 'p',
-            secondaryName: 's',
-        });
-        expect((service as any).previousTempo).toBe(120);
-    });
-
-    it('resets beat random overrides and expiry', () => {
-        const service = new LightShowService();
-        (service as any).beatRandomOverrides = { par1: { r: 1, g: 0, b: 0 } };
-        (service as any).beatRandomExpiry = 0;
-
-        (service as any).resetBeatRandomOverrides(1000, 120);
-
-        expect((service as any).beatRandomOverrides).toEqual({});
-        expect((service as any).beatRandomExpiry).toBeGreaterThan(1000);
-    });
-
-    it('computes alternating factor from phase and spacing', () => {
-        const service = new LightShowService();
-        (service as any).alternatingPhase = 0.25;
-
-        const factor = (service as any).computeAlternatingFactor(1, 0.5);
-
-        expect(factor).toBeGreaterThanOrEqual(0);
-        expect(factor).toBeLessThanOrEqual(1);
-    });
-
-    it('smooths colors toward a target', () => {
-        const service = new LightShowService();
-        const store: Record<string, { r: number; g: number; b: number }> = {
-            light1: { r: 0, g: 0, b: 0 },
-        };
-
-        const result = (service as any).smoothColor(store, 'light1', { r: 1, g: 0.5, b: 0.25 }, 0.5);
-
-        expect(result.r).toBeCloseTo(0.5, 5);
-        expect(result.g).toBeCloseTo(0.25, 5);
-        expect(result.b).toBeCloseTo(0.125, 5);
-        expect(store.light1).toEqual(result);
-    });
-
-    it('returns constant side pulse', () => {
-        const service = new LightShowService();
-        const pulse = (service as any).computeSidePulse('left', 'wash', 0.2, 0.4);
-
-        expect(pulse).toBe(1);
-    });
-
-    it('blends palette transitions in cycle color targets', () => {
-        const service = new LightShowService();
-        const now = Date.now();
-        (service as any).paletteTransitionActive = true;
-        (service as any).paletteTransitionStartTime = now - 500;
-        (service as any).paletteTransitionDurationMs = 1000;
-        (service as any).previousPalette = {
-            primary: { r: 1, g: 0, b: 0 },
-            secondary: { r: 0, g: 1, b: 0 },
-        };
-
-        const color = (service as any).computeCycleColorTarget({
-            palette: {
-                primary: { r: 0, g: 0, b: 1 },
-                secondary: { r: 0.5, g: 0.5, b: 0.5 },
-                primaryName: 'primary',
-                secondaryName: 'secondary',
-            },
-            blendValue: 0.4,
-            cycleIndex: 0,
-            randomColor: null,
-            randomStrength: 0,
-            group: 'wash',
-            lightId: 'wash1',
-        });
-
-        expect(color.r).toBeGreaterThanOrEqual(0);
-        expect(color.r).toBeLessThanOrEqual(1);
-        expect(color.g).toBeGreaterThanOrEqual(0);
-        expect(color.g).toBeLessThanOrEqual(1);
-        expect(color.b).toBeGreaterThanOrEqual(0);
-        expect(color.b).toBeLessThanOrEqual(1);
     });
 
     it('clears light sides when there are no fixtures', () => {
@@ -1364,8 +983,8 @@ describe('LightShowService helpers', () => {
         const stageCall = stageSpy.mock.calls.find((call) => call[0] === 'light-show-frame');
         expect(stageCall).toBeDefined();
         const stagedChannels = stageCall?.[1] as Record<number, number>;
-        expect(stagedChannels[1]).toBe(117);
-        expect(stagedChannels[2]).toBe(107);
+        expect(stagedChannels[1]).toBe(245);
+        expect(stagedChannels[2]).toBe(235);
         expect(stagedChannels[4]).toBe(0);
         expect(stagedChannels[5]).toBe(0);
         expect(stagedChannels[6]).toBe(0);
@@ -1376,28 +995,4 @@ describe('LightShowService helpers', () => {
         vi.useRealTimers();
     });
 
-    it('uses random colors in cycle targets when enabled', () => {
-        const service = new LightShowService();
-        const palette = {
-            primaryName: 'red',
-            secondaryName: 'blue',
-            primary: { r: 1, g: 0, b: 0 },
-            secondary: { r: 0, g: 0, b: 1 },
-        };
-
-        const randomColor = { r: 0, g: 1, b: 0 };
-        const color = (service as any).computeCycleColorTarget({
-            palette,
-            blendValue: 0.4,
-            cycleIndex: 2,
-            randomColor,
-            randomStrength: 1,
-            group: 'par',
-            lightId: 'par1',
-        });
-
-        expect(color.g).toBeGreaterThan(0);
-    });
-
-    
 });

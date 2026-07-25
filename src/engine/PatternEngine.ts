@@ -34,7 +34,6 @@ const MIN_GROUP_ON_DURATION_MS = 2000;
 export class PatternEngine {
     private patternStep = 0;
     private patternBeatAccumulator = 0;
-    private lastPatternBeatTime = 0;
     private patternColorIndex = 0;
     private currentPatternColor: ColorRGB = { r: 1, g: 0, b: 0 };
     private globalBeatCounter = 0;
@@ -84,7 +83,7 @@ export class PatternEngine {
      * Advance the 4-step alternation pattern on beat.
      */
     advancePatternOnBeat(
-        now: number,
+        _now: number,
         beatDetected: boolean,
         mode: ReactivityMode,
         bpm: number,
@@ -93,9 +92,11 @@ export class PatternEngine {
         if (!beatDetected) return;
 
         const config = MODE_CONFIGS[mode];
+        const beatsPerStep = Math.max(1, config.beatsPerStep);
+        const colorChangeFrequency = Math.max(1, config.colorChangeFrequency);
         this.patternBeatAccumulator++;
 
-        if (this.patternBeatAccumulator >= config.beatsPerStep) {
+        if (this.patternBeatAccumulator >= beatsPerStep) {
             this.patternBeatAccumulator = 0;
             this.patternStep = (this.patternStep + 1) % 4;
 
@@ -104,13 +105,11 @@ export class PatternEngine {
                 console.log(`[PATTERN] Step ${this.patternStep}: ${stepNames[this.patternStep]}`);
             }
 
-            if (this.patternStep % config.colorChangeFrequency === 0) {
+            if (this.patternStep % colorChangeFrequency === 0) {
                 this.currentPatternColor = this.selectPatternColor(palette, config.randomColorChance);
                 this.patternColorIndex++;
             }
         }
-
-        this.lastPatternBeatTime = now;
     }
 
     /**
@@ -533,11 +532,6 @@ export class PatternEngine {
                     group,
                     mode,
                 );
-            } else {
-                existing.sequence = sequence;
-                existing.cycleIndex = existing.cycleIndex % sequence.length;
-                existing.activePattern = sequence[existing.cycleIndex];
-                existing.isOn = existing.activePattern !== 'off';
             }
         }
     }
@@ -559,7 +553,6 @@ export class PatternEngine {
     reset(): void {
         this.patternStep = 0;
         this.patternBeatAccumulator = 0;
-        this.lastPatternBeatTime = 0;
         this.patternColorIndex = 0;
         this.currentPatternColor = { r: 1, g: 0, b: 0 };
         this.globalBeatCounter = 0;

@@ -12,13 +12,14 @@ import {
     varyColorPerLight,
 } from '../engine/ColorManager';
 import { ColorCycleEngine } from '../engine/ColorCycleEngine';
+import type { EventEffect } from '../engine/EventEffectManager';
 import { EventEffectManager } from '../engine/EventEffectManager';
 import type { MovingHeadPattern } from '../engine/MovingHeadController';
 import { MovingHeadController } from '../engine/MovingHeadController';
 import type { LightGroupName } from '../engine/PatternEngine';
 import { PatternEngine } from '../engine/PatternEngine';
 import { RawModeEngine } from '../engine/RawModeEngine';
-import type { ReactivityMode, ReactivityProfile } from '../engine/ReactivityProfiles';
+import type { ReactivityMode } from '../engine/ReactivityProfiles';
 import { getReactivityProfile, normalizeReactivityMode } from '../engine/ReactivityProfiles';
 
 interface MusicData {
@@ -88,7 +89,6 @@ export class LightShowService {
     private intervalId: NodeJS.Timeout | null = null;
     private currentAudioData: MusicData | null = null;
     private previousChannelValues: { [key: number]: number } = {};
-    private washBaseIntensity: { [key: string]: number } = {};
     private lightSides: { [key: string]: 'left' | 'right' | 'center' } = {};
     private debugLightState: { [key: string]: { color: ColorRGB; intensity: number } } = {};
     private readonly colorDebug = process.env.NODE_SHOW_LIGHT_DEBUG === '1';
@@ -97,9 +97,6 @@ export class LightShowService {
     private readonly channelDebug = process.env.NODE_SHOW_DMX_CHANNEL_DEBUG === '1';
     private readonly raveStrobeCooldownMs = 150;
     private currentSongConfig: SongConfig | null = null;
-    private lastBeatTime = 0;
-    private previousTempo = 0;
-    private tempoChangeTimestamp = 0;
     private readonly washChannelSmoothing = 0.6; // Responsive to beats
     private readonly parChannelSmoothing = 0.65; // Responsive to beats
     private readonly defaultChannelSmoothing = 0.6;
@@ -128,21 +125,17 @@ export class LightShowService {
     private videoColorSmoothing = 0.08;
     private readonly videoMovingHeadPan = 128;
     private readonly videoMovingHeadTilt = 220;
-    private activePalette: SongPalette | null = null;
-    private currentReactivityMode: ReactivityMode = 'easy';
+    // Cached palette, recomputed only in start() and updateSongConfig() so the
+    // 20Hz frame loop doesn't re-resolve and reallocate it every tick.
+    private cachedSongPalette: SongPalette | null = null;
     private beatEnvelopeValue = 1;
     private beatEnvelopeLastUpdate = 0;
 
-    // Beat-alternating pattern state
-    private beatAlternateState = 0; // 0 or 1 for alternating beat pattern
-
     private lastBeatDetected = false;
-    private lastBeatChangeTime = 0;
     private lastRaveStrobeTime = 0;
     private raveChaseOrder: string[] = [];
     private raveChaseIndex = 0;
     private raveChaseSignature = '';
-    private readonly beatChangeMinInterval = 300; // Minimum 300ms between beat state changes
 
     // Moving head control (delegated to MovingHeadController)
     private debugFrameCount: number = 0;
@@ -150,13 +143,10 @@ export class LightShowService {
     // Pulse and envelope shaping
     private frequencyEnvelope = { bass: 0, mid: 0, treble: 0, overall: 0 };
     private beatPulseStrength = 0;
-    private alternatingPhase = 0;
     private lastFrameTimestamp = 0;
     private readonly envelopeRiseSeconds = 0.05; // Very fast rise (50ms) - instant beat response
     private readonly envelopeFallSeconds = 0.15; // Fast fall (150ms) - quick fade between beats
-    private readonly alternatingBeatsPerCycle = 0.5; // Alternate pattern every half-beat
     private readonly startupWarmupDurationMs = 2000;
-    private startupWarmupStart = 0;
     private startupWarmupUntil = 0;
 
     // ========== NO-MUSIC DETECTION ==========
@@ -303,17 +293,6 @@ export class LightShowService {
         return this.lightSides[lightId] ?? 'center';
     }
 
-    private computeSidePulse(
-        _side: 'left' | 'right' | 'center',
-        _group: 'wash' | 'par' | 'movingHead' | 'accent',
-        _beatLift: number,
-        _beatPulse: number,
-    ): number {
-        // DISABLED: Alternating left/right wave pattern causes visible dimming flashes
-        // Keep all lights at consistent intensity to eliminate flash
-        return 1.0;
-    }
-
     private updateFrequencyEnvelope(
         frequencies: { bass: number; mid: number; treble: number },
         deltaSeconds: number,
@@ -351,24 +330,6 @@ export class LightShowService {
         return this.beatPulseStrength;
     }
 
-    private advanceAlternatingPhase(tempo: number, deltaSeconds: number): void {
-        const beatsPerSecond = Math.max(tempo, 30) / 60;
-        const cycleBeats = Math.max(this.alternatingBeatsPerCycle, 0.125);
-        const cyclesPerSecond = beatsPerSecond / cycleBeats;
-        this.alternatingPhase = (this.alternatingPhase + deltaSeconds * cyclesPerSecond) % 1;
-    }
-
-    private computeAlternatingFactor(index: number, spacing: number): number {
-        return 0.5 + 0.5 * Math.sin(2 * Math.PI * (this.alternatingPhase + index * spacing));
-    }
-
-    private getBeatIntervalMs(tempo: number): number {
-        if (!tempo || tempo <= 0) {
-            return 500;
-        }
-        return 60000 / tempo;
-    }
-
     // Per-light color variation is handled by ColorManager.varyColorPerLight.
 
     private computeBeatEnvelope(now: number, tempo: number, beatDetected: boolean, beatGain: number): number {
@@ -398,7 +359,6 @@ export class LightShowService {
         }
 
         const initTime = Date.now();
-        this.startupWarmupStart = initTime;
         this.startupWarmupUntil = initTime + this.startupWarmupDurationMs;
         this.songConfigChangeTime = initTime;
 
@@ -414,9 +374,8 @@ export class LightShowService {
         }
 
         const initPalette = this.resolveSongPalette();
+        this.cachedSongPalette = initPalette;
         const initMode = normalizeReactivityMode(this.currentSongConfig?.reactivity_mode ?? 'easy');
-        this.currentReactivityMode = initMode;
-        this.activePalette = initPalette;
         this.patternEngine.resetGroupPatterns(initTime, initPalette, initMode);
 
         // FIXED: Initialize channels to ON state for instant startup
@@ -473,7 +432,7 @@ export class LightShowService {
             this.debugFrameCount++;
 
             let musicInfo: MusicData = {
-                tempo: this.previousTempo || 50,
+                tempo: 50,
                 energy: 0,
                 frequencies: { bass: 0, mid: 0, treble: 0 },
                 beat_detected: false,
@@ -511,9 +470,7 @@ export class LightShowService {
 
             this.eventEffectManager.pruneExpired(now);
 
-            const palette = this.resolveSongPalette();
-
-            this.activePalette = palette;
+            const palette = this.cachedSongPalette ?? this.resolveSongPalette();
 
             // ========== SILENCE DETECTION ==========
             // Check if audio is above threshold
@@ -546,7 +503,7 @@ export class LightShowService {
                 this.rawModeEngine.updateRotation(now);
             }
             const profile = getReactivityProfile(normalizedMode);
-            const tempo = musicInfo.tempo || this.previousTempo || 50;
+            const tempo = musicInfo.tempo || 50;
             const isStartup = now < this.startupWarmupUntil;
             const beatDetected = !isStartup && Boolean(musicInfo.beat_detected);
             const beatGainScale =
@@ -559,15 +516,6 @@ export class LightShowService {
                         : 1.0;
             const beatEnvelope = this.computeBeatEnvelope(now, tempo, beatDetected, profile.beatGain * beatGainScale);
             const beatLift = Math.max(0, beatEnvelope - 1);
-            this.advanceAlternatingPhase(tempo, deltaSeconds);
-            this.colorCycleEngine.handleTempoDynamics(now, tempo, palette);
-            this.colorCycleEngine.maybeTriggerBeatAccent(now, tempo, palette, beatLift, beatDetected, profile);
-            const accentWeight = this.colorCycleEngine.getAccentWeight(now, tempo, beatEnvelope, profile);
-            let accentColor = this.colorCycleEngine.getAccentColor();
-            if (normalizedMode === 'video') {
-                accentColor = null;
-            }
-
             let randomStrength = isStartup ? 0 : clamp01((this.currentSongConfig?.random_color_percentage ?? 0) / 100);
             if (normalizedMode === 'rave') {
                 randomStrength = Math.max(randomStrength, 0.35);
@@ -606,17 +554,13 @@ export class LightShowService {
             const envelope = this.frequencyEnvelope;
 
             // Log audio envelope values every second to diagnose reactivity
-            if (this.debugFrameCount % 20 === 0) {
+            if (this.verboseLogging && this.debugFrameCount % 20 === 0) {
                 console.log(
                     `[AUDIO] bass=${envelope.bass.toFixed(2)} mid=${envelope.mid.toFixed(2)} ` +
                         `treble=${envelope.treble.toFixed(2)} overall=${envelope.overall.toFixed(2)} ` +
                         `beat=${beatDetected ? 'YES' : 'no'} pulse=${beatPulse.toFixed(2)}`,
                 );
             }
-
-            const energyLevel = clamp01(
-                musicInfo.energy ?? (rawFrequencies.bass + rawFrequencies.mid + rawFrequencies.treble) / 3,
-            );
 
             const allChannels: { [key: number]: number } = {};
             const lightIds = Object.keys(lightsConfig.lights);
@@ -626,6 +570,15 @@ export class LightShowService {
             const activeMovingHeadEffect =
                 this.eventEffectManager.getActiveEffect('movingHead', now) ??
                 this.eventEffectManager.getActiveEffectByType('siren', now);
+
+            // Compute the active effect for each group once per frame instead of
+            // once per light - getActiveEffect() re-runs pruneExpired + filter + sort.
+            const activeEffectsByGroup: Record<LightGroupName, EventEffect | null> = {
+                wash: this.eventEffectManager.getActiveEffect('wash', now),
+                par: this.eventEffectManager.getActiveEffect('par', now),
+                movingHead: this.eventEffectManager.getActiveEffect('movingHead', now),
+                accent: this.eventEffectManager.getActiveEffect('accent', now),
+            };
 
             let washCount = 0;
             let parCount = 0;
@@ -659,12 +612,18 @@ export class LightShowService {
                 const isWash = light.type === 'Wash';
                 const isMovingHead = light.type === 'MovingHead';
                 const isPar = light.type === 'Par' || light.name.toLowerCase().includes('par');
-                const minimumIntensity = this.computeMinimumIntensity(
-                    { isWash, isPar, isMovingHead },
-                    energyLevel,
-                    profile,
-                    normalizedMode,
-                );
+
+                // getState() mutates moving-head phase/timing state, so it must be
+                // called at most once per light per frame and its result reused.
+                const mhState = isMovingHead
+                    ? this.movingHeadController.getState(
+                          lightId,
+                          normalizedMode,
+                          beatDetected,
+                          now,
+                          activeMovingHeadEffect,
+                      )
+                    : null;
 
                 let finalColor: ColorRGB;
                 let intensity = 0;
@@ -685,7 +644,6 @@ export class LightShowService {
                 if (!patternState) {
                     return;
                 }
-                const patternIsOn = patternState.isOn;
                 const lightSide = this.getLightSide(lightId);
                 const patternColor = patternState.targetColor;
                 let colorTarget: ColorRGB = patternColor;
@@ -694,11 +652,9 @@ export class LightShowService {
                 const blendDenominator = primaryDistance + secondaryDistance;
                 blendValue = blendDenominator > 0 ? clamp01(secondaryDistance / blendDenominator) : 0.5;
 
-                const effectiveMinimumIntensity = isStartup ? 0 : minimumIntensity;
-
                 // Initialize smoothing state to minimum if first run
                 if (this.lightIntensitySmoother[lightId] === undefined) {
-                    this.lightIntensitySmoother[lightId] = effectiveMinimumIntensity;
+                    this.lightIntensitySmoother[lightId] = 0;
                 }
                 const previousLightIntensity = this.lightIntensitySmoother[lightId];
 
@@ -830,7 +786,7 @@ export class LightShowService {
                                 // Force smoother to match so there's no ramping
                                 this.lightIntensitySmoother[lightId] = patternDim;
                                 // Debug: log PAR state changes
-                                if (this.debugFrameCount % 30 === 0) {
+                                if (this.verboseLogging && this.debugFrameCount % 30 === 0) {
                                     console.log(
                                         `[PAR] ${lightId} side=${side} step=${this.patternEngine.getPatternStep()} dim=${patternDim}`,
                                     );
@@ -839,15 +795,8 @@ export class LightShowService {
                                 // Washes: always on, no boosts needed
                                 intensity = patternDim;
                             }
-                        } else if (isMovingHead) {
+                        } else if (isMovingHead && mhState) {
                             // Moving heads use their own state - mostly on with beat bumps
-                            const mhState = this.movingHeadController.getState(
-                                lightId,
-                                normalizedMode,
-                                beatDetected,
-                                now,
-                                activeMovingHeadEffect,
-                            );
                             intensity = mhState.dimmer;
                         } else {
                             // Fallback for other fixture types
@@ -879,31 +828,6 @@ export class LightShowService {
                     if (randomPercent > 0) {
                         colorTarget = varyColorPerLight(colorTarget, palette, lightId, lightSide, randomPercent, now);
                     }
-                }
-
-                if (patternIsOn && accentColor && accentWeight > 0.05) {
-                    let accentRatio: number;
-                    switch (groupName) {
-                        case 'wash':
-                            accentRatio = Math.min(
-                                profile.washAccentMixMax,
-                                clamp01(accentWeight * 0.25 + beatPulse * 0.05),
-                            );
-                            break;
-                        case 'par':
-                            accentRatio = Math.min(
-                                profile.parAccentMixMax,
-                                clamp01(accentWeight * 0.35 + beatPulse * 0.05),
-                            );
-                            break;
-                        case 'movingHead':
-                            accentRatio = clamp01(accentWeight * 0.25 + beatPulse * 0.04);
-                            break;
-                        default:
-                            accentRatio = clamp01(accentWeight * 0.45);
-                            break;
-                    }
-                    colorTarget = mixColors(colorTarget, accentColor, accentRatio);
                 }
 
                 if (isPar) {
@@ -943,7 +867,7 @@ export class LightShowService {
 
                 // Only apply event effects if the pattern says this light should be ON
                 // PARs that should be off stay off regardless of events, except lyric keyword overrides.
-                const eventEffect = this.eventEffectManager.getActiveEffect(groupName, now);
+                const eventEffect = activeEffectsByGroup[groupName];
                 const bypassSmoothing = eventEffect?.event === 'lyric_keyword' && eventEffect.mode === 'replace';
                 if (eventEffect && (intensity > 0 || eventEffect.event === 'lyric_keyword')) {
                     const adjusted = this.eventEffectManager.applyEffect(eventEffect, now, finalColor, intensity);
@@ -1039,7 +963,11 @@ export class LightShowService {
                     this.channelContext[blueChannel] = { lightId, component: 'blue', isWash };
                 }
 
-                // PARs: no smoothing, instant values. Others: use smoothing
+                // PARs: skip LightShowService's own smoothValue() ramp and send the raw
+                // target value directly. DMXEngine still applies its own step clamp
+                // (maxStepPerFrame in config/dmx_engine.json, currently 128), so a
+                // 0->255 swing still takes ~2 frames (~100ms) rather than being instant.
+                // Others: use smoothValue() smoothing on top of that same step clamp.
                 if (isPar || bypassSmoothing) {
                     allChannels[dimmerChannel] = dimmerVal;
                     allChannels[redChannel] = rVal;
@@ -1073,18 +1001,10 @@ export class LightShowService {
                 }
 
                 // Handle moving head pan/tilt channels using NEW beat-synced zone system
-                if (light.type === 'MovingHead' && light.channels.pan && light.channels.tilt) {
+                if (light.type === 'MovingHead' && light.channels.pan && light.channels.tilt && mhState) {
                     const panChannel = light.channels.pan;
                     const tiltChannel = light.channels.tilt;
 
-                    // Get movement from new beat-synced zone system
-                    const mhState = this.movingHeadController.getState(
-                        lightId,
-                        normalizedMode,
-                        beatDetected,
-                        now,
-                        activeMovingHeadEffect,
-                    );
                     let finalPan = mhState.pan;
                     let finalTilt = mhState.tilt;
 
@@ -1227,8 +1147,8 @@ export class LightShowService {
                 secondaryName: palette.secondaryName,
                 primary: palette.primary,
                 secondary: palette.secondary,
-                accent: accentColor,
-                accentMix: accentColor ? accentWeight : 0,
+                accent: null,
+                accentMix: 0,
                 tempo,
                 beat: Boolean(musicInfo.beat_detected),
                 beatStrength: beatLift,
@@ -1252,17 +1172,10 @@ export class LightShowService {
         }
         // Reset smoothing values for clean restart
         this.previousChannelValues = {};
-        this.washBaseIntensity = {};
-        this.previousTempo = 0;
-        this.lastBeatTime = 0;
-        this.tempoChangeTimestamp = 0;
         this.visualizationSnapshot = null;
         this.lightIntensitySmoother = {};
-        this.beatAlternateState = 0;
         this.lastBeatDetected = false;
-        this.lastBeatChangeTime = 0;
         this.parHoldState = {};
-        this.startupWarmupStart = 0;
         this.startupWarmupUntil = 0;
         this.songConfigChangeTime = 0;
         this.beatEnvelopeValue = 1;
@@ -1356,16 +1269,16 @@ export class LightShowService {
     }
 
     public updateSongConfig(songConfig: SongConfig | null): void {
-        const previousPalette = this.resolveSongPalette();
+        const previousPalette = this.cachedSongPalette ?? this.resolveSongPalette();
         const previousLightState = { ...this.debugLightState };
         const lightsConfig = this.dmxController.getLightsConfig();
 
         const now = Date.now();
         this.currentSongConfig = songConfig;
         const palettePreview = this.resolveSongPalette();
+        this.cachedSongPalette = palettePreview;
         const reactivityMode = songConfig?.reactivity_mode ?? 'medium';
         const normalizedMode = normalizeReactivityMode(reactivityMode);
-        this.currentReactivityMode = normalizedMode;
         if (this.verboseLogging) {
             console.log(
                 `[${new Date().toISOString()}] LightShowService: applied song config reactivity=${reactivityMode} ` +
@@ -1386,13 +1299,10 @@ export class LightShowService {
         this.patternEngine.resetGroupPatterns(now, palettePreview, normalizedMode);
         const paletteChanged = !palettesEqual(previousPalette, palettePreview);
         if (paletteChanged) {
-            this.colorCycleEngine.startTransition(previousPalette, now);
+            this.colorCycleEngine.startTransition(now);
         }
-        this.activePalette = palettePreview;
 
-        this.beatAlternateState = 0;
         this.lastBeatDetected = false;
-        this.lastBeatChangeTime = 0;
         this.parHoldState = {};
         this.beatEnvelopeValue = 1;
         this.beatEnvelopeLastUpdate = now;
@@ -1446,17 +1356,6 @@ export class LightShowService {
         const eased = easeOutCubic(progress);
         const span = 1 - minFactor;
         return minFactor + eased * span;
-    }
-
-    private computeMinimumIntensity(
-        _flags: { isWash: boolean; isPar: boolean; isMovingHead: boolean },
-        _energyLevel: number,
-        _profile: ReactivityProfile,
-        _mode: ReactivityMode,
-    ): number {
-        // Allow lights to turn completely OFF for maximum dynamic range
-        // Return 0 so lights can go from full off to full on
-        return 0;
     }
 
     private smoothValue(channel: number, newValue: number, factor?: number, now: number = Date.now()): number {
