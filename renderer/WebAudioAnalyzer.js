@@ -2,17 +2,33 @@
 console.log('WebAudioAnalyzer.js script loaded successfully');
 window.debugAudio = { loaded: true, timestamp: Date.now() };
 
+// In the browser, BeatDetector.js is loaded via its own <script> tag before
+// this file (see index.html) and lands in the shared classic-script scope,
+// so the bare `BeatDetector` identifier below just resolves to it. Under
+// Node/Vitest there is no shared script scope between files, so pull it in
+// via require() instead.
+const BeatDetectorClass = (typeof module !== 'undefined' && module.exports)
+    ? require('./BeatDetector.js').BeatDetector
+    : BeatDetector;
+
 class WebAudioAnalyzer {
     constructor() {
         this.audioContext = null;
         this.mediaStream = null;
         this.sourceNode = null;
         this.analyserNode = null;
+        // Second, unsmoothed analyser dedicated to spectral-flux beat
+        // detection. `analyserNode` above keeps smoothingTimeConstant tuned
+        // per reactivity mode (0.3-0.9) for lighting envelopes; flux onset
+        // detection needs raw, unsmoothed frames so beat timing doesn't
+        // drift with the current lighting mode. See BeatDetector.js.
+        this.fluxAnalyserNode = null;
         this.processingInterval = null;
-        
+
         // Analysis properties
         this.fftSize = 1024;
         this.frequencyData = new Uint8Array(this.fftSize / 2);
+        this.fluxFrequencyData = new Uint8Array(this.fftSize / 2);
         this.timeData = new Uint8Array(this.fftSize);
 
         // Frequency band results
@@ -22,16 +38,15 @@ class WebAudioAnalyzer {
         this.currentEnergy = 0;
         this.lastTempoUpdateMs = 0;
 
-        // Beat detection - spectral flux method
-        this.lastBeatTime = 0;
+        // Beat detection - spectral flux onset detection is delegated to
+        // BeatDetector (renderer/BeatDetector.js). WebAudioAnalyzer owns
+        // the bass-energy fallback and tempo estimation on top of it.
+        this.beatDetector = new BeatDetectorClass({ beatSensitivity: 1.0 });
         this.beatHistory = [];
         this.energyHistory = [];
-        this.spectralFluxHistory = [];
-        this.previousMagnitudes = new Float32Array(this.fftSize / 2);
         this.confidenceLevel = 0;
         this.beatDetected = false;
         this.beatStrength = 0;
-        this.beatSensitivity = 1.0;
         this.bandSensitivity = { bass: 1.0, mid: 1.0, treble: 1.0 };
         
         // Musical frequency ranges (Hz) - tuned for bass guitar fundamentals + harmonics
@@ -78,14 +93,24 @@ class WebAudioAnalyzer {
             // Create source node from media stream
             this.sourceNode = this.audioContext.createMediaStreamSource(this.mediaStream);
             
-            // Create analyser node
+            // Create analyser node (smoothed - drives frequency bands / energy / lighting)
             this.analyserNode = this.audioContext.createAnalyser();
             this.analyserNode.fftSize = this.fftSize;
             this.analyserNode.smoothingTimeConstant = 0.8;
-            
+
+            // Create a second analyser node dedicated to beat detection.
+            // smoothingTimeConstant = 0 means getByteFrequencyData() returns
+            // the raw per-frame magnitude with no exponential smoothing, so
+            // spectral-flux onset timing is independent of the lighting
+            // reactivity mode (see setReactivityMode()).
+            this.fluxAnalyserNode = this.audioContext.createAnalyser();
+            this.fluxAnalyserNode.fftSize = this.fftSize;
+            this.fluxAnalyserNode.smoothingTimeConstant = 0;
+
             // Connect nodes
             this.sourceNode.connect(this.analyserNode);
-            
+            this.sourceNode.connect(this.fluxAnalyserNode);
+
             console.log('WebAudioAnalyzer: Audio context created successfully');
             console.log(`WebAudioAnalyzer: Sample rate: ${this.audioContext.sampleRate}Hz`);
             
@@ -114,9 +139,14 @@ class WebAudioAnalyzer {
         
         const startTime = performance.now();
         
-        // Get frequency domain data
+        // Get frequency domain data (smoothed - bands/energy/lighting)
         this.analyserNode.getByteFrequencyData(this.frequencyData);
-        
+
+        // Get unsmoothed frequency domain data for beat detection
+        if (this.fluxAnalyserNode) {
+            this.fluxAnalyserNode.getByteFrequencyData(this.fluxFrequencyData);
+        }
+
         // Get time domain data for RMS calculation
         this.analyserNode.getByteTimeDomainData(this.timeData);
         
@@ -240,77 +270,23 @@ class WebAudioAnalyzer {
     detectBeat() {
         const currentTime = Date.now();
 
-        // SPECTRAL FLUX METHOD - industry standard for onset detection
-        // Calculate spectral flux (sum of positive differences in magnitude spectrum)
-        let spectralFlux = 0;
-        const lowBin = 2; // Skip DC and very low frequencies
-        const highBin = Math.min(200, this.frequencyData.length); // Focus on musical range
+        // Spectral-flux onset verdict, delegated to BeatDetector.
+        const fluxResult = this.beatDetector.detect(this.fluxFrequencyData, currentTime, this.currentTempo);
 
-        for (let i = lowBin; i < highBin; i++) {
-            const currentMag = this.frequencyData[i] / 255.0;
-            const previousMag = this.previousMagnitudes[i];
-
-            // Only count increases in energy (positive flux)
-            const diff = currentMag - previousMag;
-            if (diff > 0) {
-                spectralFlux += diff;
-            }
-
-            // Store for next frame
-            this.previousMagnitudes[i] = currentMag;
-        }
-
-        // Normalize spectral flux
-        spectralFlux = spectralFlux / (highBin - lowBin);
-
-        // Maintain history of spectral flux
-        this.spectralFluxHistory.push(spectralFlux);
-        if (this.spectralFluxHistory.length > 43) { // ~1 second at 48fps
-            this.spectralFluxHistory.shift();
-        }
-
-        // Need minimal history to start
-        if (this.spectralFluxHistory.length < 10) {
+        // Mirror BeatDetector's own warmup gate: until it has enough flux
+        // history to compute a real adaptive threshold, skip the bass-energy
+        // fallback and its energyHistory bookkeeping entirely (not just the
+        // flux verdict), exactly like the original inline implementation did.
+        if (this.beatDetector.spectralFluxHistory.length < 10) {
             this.beatDetected = false;
             this.beatStrength = 0;
             return;
         }
 
-        // Calculate adaptive threshold using median + variance
-        const sortedFlux = [...this.spectralFluxHistory].sort((a, b) => a - b);
-        const median = sortedFlux[Math.floor(sortedFlux.length / 2)];
-
-        // Calculate mean absolute deviation for variance measure
-        let madSum = 0;
-        for (let i = 0; i < this.spectralFluxHistory.length; i++) {
-            madSum += Math.abs(this.spectralFluxHistory[i] - median);
-        }
-        const mad = madSum / this.spectralFluxHistory.length;
-
-        // Adaptive threshold: median + multiplier * variance
-        // Lower multiplier = more sensitive
-        const sensitivityScale = Math.max(0.1, this.beatSensitivity || 1.0);
-        const sensitivity = 1.5 / sensitivityScale;
-        const threshold = median + (sensitivity * mad);
-
-        // Tempo-based timing gate to prevent double-triggering
-        let minInterval = 100; // Minimum 100ms between beats (600 BPM max)
-        if (this.currentTempo > 0 && this.currentTempo < 200) {
-            // At detected tempo, allow beats at quarter-note resolution
-            minInterval = Math.max(80, (60000 / this.currentTempo) * 0.25);
-        }
-
-        const timeSinceLastBeat = currentTime - this.lastBeatTime;
-
-        // Detect onset when flux exceeds threshold with timing gate
-        let isBeat = false;
-        let strength = 0;
-
-        if (spectralFlux > threshold && timeSinceLastBeat > minInterval) {
-            isBeat = true;
-            // Calculate beat strength (how much it exceeds threshold)
-            strength = Math.min(1.0, (spectralFlux - threshold) / threshold);
-        }
+        let isBeat = fluxResult.isBeat;
+        let strength = fluxResult.strength;
+        const minInterval = fluxResult.minInterval;
+        const timeSinceLastBeat = currentTime - this.beatDetector.lastBeatTime;
 
         // Additional low-frequency energy check for kick drums
         // This catches strong kicks that might not show high spectral flux
@@ -335,7 +311,7 @@ class WebAudioAnalyzer {
         if (isBeat) {
             this.beatDetected = true;
             this.beatStrength = strength;
-            this.lastBeatTime = currentTime;
+            this.beatDetector.lastBeatTime = currentTime;
 
             // Track beat timestamps for tempo analysis
             this.beatHistory.push(currentTime / 1000);
@@ -480,6 +456,9 @@ class WebAudioAnalyzer {
 
     setReactivityMode(mode) {
         this.reactivityMode = mode;
+        // Only the band analyser's smoothing changes with reactivity mode.
+        // fluxAnalyserNode stays at smoothingTimeConstant = 0 always, so
+        // beat detection timing never depends on the lighting preference.
         if (this.analyserNode) {
             switch (mode) {
                 case 'easy':
@@ -505,7 +484,7 @@ class WebAudioAnalyzer {
         if (!Number.isFinite(value)) {
             return;
         }
-        this.beatSensitivity = Math.max(0.1, Math.min(5.0, value));
+        this.beatDetector.setBeatSensitivity(Math.max(0.1, Math.min(5.0, value)));
     }
 
     setBandSensitivity(values) {
@@ -558,7 +537,12 @@ class WebAudioAnalyzer {
             this.analyserNode.disconnect();
             this.analyserNode = null;
         }
-        
+
+        if (this.fluxAnalyserNode) {
+            this.fluxAnalyserNode.disconnect();
+            this.fluxAnalyserNode = null;
+        }
+
         // Close audio context
         if (this.audioContext && this.audioContext.state !== 'closed') {
             await this.audioContext.close();
@@ -593,4 +577,11 @@ class WebAudioAnalyzer {
     getSampleRate() {
         return this.audioContext ? this.audioContext.sampleRate : 44100;
     }
+}
+
+// CommonJS export shim so this file can also be imported from Node/Vitest
+// specs without a bundler. Browser loading via a classic <script> tag is
+// unaffected - `module` is undefined there.
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { WebAudioAnalyzer };
 }
