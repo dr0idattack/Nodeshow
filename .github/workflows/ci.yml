@@ -22,7 +22,9 @@ jobs:
           cache: "npm"
 
       - name: Install
-        run: npm ci
+        # Unit tests do not load Electron's native audio/SQLite modules.
+        # Skip their platform-specific postinstall builds on Linux CI.
+        run: npm ci --ignore-scripts
 
       - name: Test
         run: npm test
