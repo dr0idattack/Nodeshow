@@ -6,14 +6,8 @@
  * Takes a screenshot of fire_test.html after N animation frames.
  * Saves the PNG so Claude can read it and iterate on the fire viz.
  */
-// playwright is installed globally via npx cache
-const playwrightPath = require('child_process')
-  .execSync('node -e "console.log(require.resolve(\'playwright\'))" 2>/dev/null || echo ""')
-  .toString().trim();
-// eslint-disable-next-line import/no-dynamic-require
-const { chromium } = playwrightPath
-  ? require(playwrightPath.replace('/index.js', ''))
-  : require('/Users/jpthomp137/.npm/_npx/e41f203b7505f1fb/node_modules/playwright');
+const playwrightPath = process.env.PLAYWRIGHT_PATH || require.resolve('playwright');
+const { chromium } = require(playwrightPath);
 const path = require('path');
 const fs   = require('fs');
 

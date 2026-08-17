@@ -255,7 +255,7 @@ Environment variable overrides:
 ### Model Setup
 
 - YAMNet model loaded locally via `tf.loadGraphModel()` (no npm package dependency)
-- Store model outside repo (example: `/Users/jpthomp137/dev/nodeshow-models/yamnet/model.json`)
+- Store the model outside the repository and set `NODE_SHOW_YAMNET_MODEL_URL` to its `model.json` path.
 - Model expects 16kHz audio, 0.975s windows (~15,600 samples)
 - Inference runs at configurable interval (default 500ms) to balance detection latency and CPU usage
 

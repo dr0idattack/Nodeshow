@@ -3,7 +3,7 @@
     "sample_rate": 44100,
     "chunk_size": 32,
     "beat_threshold": 0.1,
-    "input_device": "44c79cb22ecdddce907d6f52f81465d3fae6326a65e9805449409d45b4a867f5",
+    "input_device": "",
     "ultra_low_latency": false,
     "beat_sensitivity": 1,
     "frequency_ranges": {
@@ -34,8 +34,8 @@
     "show_debug_info": true
   },
   "audio_intelligence": {
-    "enabled": true,
-    "model_path": "/Users/jpthomp137/dev/nodeshow-models/yamnet/model.json",
+    "enabled": false,
+    "model_path": "",
     "inference_interval_ms": 500,
     "enabled_events": [
       "siren",
@@ -223,7 +223,7 @@
     "brightness": 0.55,
     "sample_interval_ms": 800,
     "smoothing": 1.5,
-    "camera_id": "8ce2997485d218848c38e98f3b023852fcae58d9bde0bc9d6d86a69d98cfb924",
+    "camera_id": "",
     "sample_box": {
       "x": 0.4106978244837758,
       "y": 0.420968534906588,
