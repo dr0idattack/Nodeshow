@@ -1,12 +1,47 @@
 import type { ChildProcess } from 'child_process';
 import { spawn } from 'child_process';
 import * as fs from 'fs';
-import * as path from 'path';
 import { screen } from 'electron';
 
 export class VideoPlayerService {
     private videoProcess: ChildProcess | null = null;
     private currentVideo: string | null = null;
+
+    private terminateProcess(processRef: ChildProcess): void {
+        const pid = processRef.pid;
+        if (!pid) {
+            return;
+        }
+
+        if (process.platform !== 'win32') {
+            try {
+                process.kill(-pid, 'SIGTERM');
+            } catch {
+                // Ignore process-group failures and fall back to direct kill below.
+            }
+        }
+
+        try {
+            process.kill(pid, 'SIGTERM');
+        } catch {
+            // Ignore if already exited.
+        }
+
+        setTimeout(() => {
+            try {
+                if (process.platform !== 'win32') {
+                    process.kill(-pid, 'SIGKILL');
+                }
+            } catch {
+                // Ignore process-group failures.
+            }
+            try {
+                process.kill(pid, 'SIGKILL');
+            } catch {
+                // Ignore if already exited.
+            }
+        }, 300);
+    }
 
     public playVideo(videoPath: string, fullscreenDisplay: number = 2): boolean {
         if (!videoPath || !fs.existsSync(videoPath)) {
@@ -17,8 +52,6 @@ export class VideoPlayerService {
         this.stop();
 
         try {
-            const [xPos, yPos] = this.getDisplayPosition(fullscreenDisplay);
-
             // For secondary display, we need to set the DISPLAY environment variable or use different approach
             const displays = screen.getAllDisplays();
             const primaryDisplay = screen.getPrimaryDisplay();
@@ -94,8 +127,9 @@ export class VideoPlayerService {
             });
 
             return true;
-        } catch (e: any) {
-            console.error(`VIDEO: Failed to start ffplay: ${e.message}`);
+        } catch (e: unknown) {
+            const message = e instanceof Error ? e.message : String(e);
+            console.error(`VIDEO: Failed to start ffplay: ${message}`);
             this.videoProcess = null;
             return false;
         }
@@ -141,15 +175,14 @@ export class VideoPlayerService {
     }
 
     public stop(): void {
-        if (this.videoProcess) {
-            try {
-                if (this.videoProcess.pid) {
-                    process.kill(-this.videoProcess.pid, 'SIGKILL');
-                }
-            } catch (e) {
-                // Ignore errors
-            }
-            this.videoProcess = null;
+        const processRef = this.videoProcess;
+        this.videoProcess = null;
+        this.currentVideo = null;
+
+        if (!processRef) {
+            return;
         }
+
+        this.terminateProcess(processRef);
     }
 }

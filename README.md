@@ -5,6 +5,7 @@ A professional-grade cross-platform Electron application for live musical perfor
 ## Key Capabilities
 
 - **Real-time Audio Analysis**: Frequency band separation (bass, mid, treble) with beat detection using naudiodon and essentia.js
+- **AI Audio Intelligence**: TensorFlow.js + YAMNet model for audio event detection (sirens, vocals, applause, bass drops, build-ups, impacts, silence) with context-aware lighting responses
 - **Ultra-Responsive DMX Light Control**: Custom SerialDMXDriver for FT232RNL+MAX485 interfaces with 250kbps DMX512 protocol
 - **Advanced Lighting Effects**: 8+ dynamic effects including par_impact, wash_pulse, color_chase, and static_scene
 - **Intelligent Color System**: Tempo-aware color cycling with primary/secondary color themes and automatic wash light alternation
@@ -46,6 +47,16 @@ npm start
 - `npm run lint` - Run ESLint validation
 - `npm run format:fix` - Apply Prettier formatting
 - `npx tsc --noEmit` - Type check without emitting files
+
+### Contributing
+
+- Use feature branches and open PRs into `main`.
+- Run `npm run build`, `npm test`, and `npm run lint` before opening a PR.
+- Keep the repo root clean: do not commit logs, coverage output, or `dist/`.
+
+### Support
+
+If NodeShow helps your shows, consider supporting ongoing development. Sponsorship links are listed in the GitHub Sponsors panel (coming soon).
 
 ## Quick Start Guide
 
@@ -99,19 +110,179 @@ npm start
 - **HSL Interpolation**: Smooth color transitions via HSL color space
 - **Random Color Mixing**: Configurable random color percentage per song
 
-## Configuration Files
+### AI Audio Intelligence
 
-All configurations are stored as JSON in `config/`:
+The AI audio intelligence system uses machine learning to detect specific audio events in real-time
+and trigger context-aware lighting responses:
+
+**Detected Events:**
+- **siren**: Emergency vehicle sirens → red/blue alternating flash on PARs
+- **bass_drop**: Sudden bass energy spike → white flash on all lights
+- **impact**: Percussive impacts → white flash on all lights
+- **applause**: Crowd applause → cyan/magenta alternating on wash
+- **vocal_start/end**: Vocal detection → spotlight effects on moving heads, accent colors on PARs
+- **build_up**: Rising energy → orange glow building across all lights
+- **silence**: Extended quiet periods → dim blue ambient lighting
+
+**Configuration:**
+
+Enable in `config/settings.json`:
+```json
+{
+  "audio_intelligence": {
+    "enabled": true,
+    "model_path": "/path/to/yamnet/model.json",
+    "inference_interval_ms": 500,
+    "enabled_events": ["siren", "vocal_start", "bass_drop", "applause", "impact", "build_up", "silence"],
+    "thresholds": {
+      "siren_confidence": 0.7,
+      "vocal_confidence": 0.6,
+      "bass_drop_multiplier": 3.0,
+      "silence_threshold": 0.05
+    }
+  }
+}
+```
+
+Or use environment variables:
+- `NODE_SHOW_AUDIO_INTELLIGENCE=1` - Enable AI detection
+- `NODE_SHOW_YAMNET_MODEL_URL=/path/to/model.json` - YAMNet model path
+
+**Model Setup:**
+
+Download the YAMNet TensorFlow.js model and store it outside the repository:
+```bash
+# Example location
+mkdir -p ~/dev/nodeshow-models/yamnet
+# Download model.json and weights (.bin files) to this directory
+```
+
+The system uses TensorFlow.js with the YAMNet audio classification model for event detection,
+combined with custom heuristics for bass drops, build-ups, and silence detection.
+
+## Audio Frequency Bands
+
+Tune bass/mid/treble cutoffs in the Settings UI (Audio Settings) or in `config/settings.json`:
+
+```json
+{
+  "audio": {
+    "frequency_ranges": {
+      "bass_low_hz": 40,
+      "bass_high_hz": 220,
+      "mid_high_hz": 2000,
+      "treble_high_hz": 9000
+    }
+  }
+}
+```
+
+## Offline Song Matching (Local Fingerprints)
+
+NodeShow can auto-detect songs from the live mic input and apply the matching song configuration.
+Fingerprints are built offline from the songs in `config/songs.json` (using `audio_path` if present,
+otherwise `video_path`).
+
+### Build fingerprints
+
+Requires `ffmpeg` in your PATH:
+
+```bash
+node tools/song-fingerprints/build.js
+```
+
+This writes `config/song_fingerprints.json`. You can limit the analyzed duration with
+`NODE_SHOW_FINGERPRINT_MAX_SEC` (default: 180 seconds).
+
+### Enable auto-match
+
+Toggle **Song Matching → Enable auto song detection** in the Settings UI, or set:
+
+```json
+{
+  "song_match": {
+    "enabled": true,
+    "match_window_seconds": 12,
+    "match_interval_ms": 2500,
+    "min_score": 0.72,
+    "cooldown_ms": 20000
+  }
+}
+```
+
+## Lyric Keyword Triggers (macOS Speech + whisper.cpp)
+
+NodeShow can react to specific lyric keywords using either macOS native speech recognition or
+whisper.cpp for better noise robustness. Keyword rules, colors, and targets are editable in the Settings UI.
+
+### Build the macOS speech listener
+
+```bash
+./tools/macos-speech/build.sh
+```
+
+This produces `tools/macos-speech/macos-speech-listener`. Set the lyric provider to `macos_speech`
+in the Settings UI (Lyric Keyword Triggers), then enable the feature. You will be prompted for
+microphone and speech recognition permissions on first run.
+
+### Build the whisper.cpp listener
+
+whisper.cpp runs locally and can be more accurate in loud rooms, at the cost of higher CPU usage.
+
+```bash
+# Install SDL2 (required for microphone capture)
+brew install sdl2
+
+./tools/whisper.cpp/build.sh
+```
+
+Download a ggml model (example: `ggml-medium.en.bin`) into a local models directory, then set:
+
+- Settings → Lyric Keyword Triggers → Provider: `whisper_cpp`
+- Model Path: absolute path to the model file
+- Language: `en` (or your locale)
+
+If whisper.cpp cannot start, NodeShow falls back to macOS speech automatically.
+
+## Video Mode (Camera Color Sampling)
+
+Video mode samples the center of a camera feed and softly matches that color on washes, PARs, and
+moving heads (which point upward). Configure brightness and sampling interval in Settings → Video Mode,
+then select the `video` reactivity mode on a song.
+
+Use **Open Camera Sampler** to position the sample box over the on-screen region you want to track.
+Pick a specific camera in Settings → Video Mode if you have multiple connected. The app will prompt for
+camera permissions the first time you enable it.
+Lower the **Color Smoothing** slider for faster changes, or raise it for slower, softer transitions.
+
+## Configuration Storage
+
+Configurations are stored in SQLite and exported to JSON in `config/` for compatibility:
 
 - `config/lights.json`: DMX light definitions and channel mappings
 - `config/songs.json`: Song library with lighting settings and video assignments
 - `config/settings.json`: System preferences for audio, DMX, video, and UI
+- `config/song_fingerprints.json`: Offline fingerprints for song matching
+- `config/nodeshow.db`: SQLite database (authoritative config store)
+
+Use Settings → Lighting Configuration → Manage Fixtures to edit `config/lights.json` through the UI.
+
+### SQLite Migrations
+
+When schema changes are needed, update `src/db/schema.ts` and generate a new migration:
+
+```bash
+npm run db:generate
+```
+
+Migrations run automatically on app start.
 
 ## Technology Stack
 
 - **Runtime**: Electron 38.x, Node.js 20+
 - **Language**: TypeScript 5.9+
 - **Audio**: naudiodon 2.3.6, essentia.js 0.1.3
+- **AI/ML**: @tensorflow/tfjs-node 4.x (YAMNet audio event classification)
 - **DMX Control**: serialport 13.0.0 (custom driver)
 - **Color Processing**: colorsys 1.0.22
 - **Build Tools**: TypeScript, ESLint, Prettier, Vitest
@@ -121,29 +292,52 @@ All configurations are stored as JSON in `config/`:
 ```
 nodeshow/
 ├── src/
-│   ├── main.ts                 # Electron entry point (main process)
-│   ├── preload.ts              # IPC bridge script
+│   ├── main.ts                      # Electron entry point (main process)
+│   ├── preload.ts                   # IPC bridge script
 │   ├── audio/
-│   │   └── AudioAnalyzer.ts    # Real-time audio processing
+│   │   ├── AudioAnalyzer.ts         # Real-time audio processing
+│   │   ├── AudioEventDetector.ts    # AI audio event detection (TensorFlow.js + YAMNet)
+│   │   └── WebAudioAnalyzer.ts      # Web Audio API analyzer (renderer)
 │   ├── dmx/
-│   │   ├── DMXController.ts    # Hardware abstraction
-│   │   ├── DMXEngine.ts        # DMX protocol engine
-│   │   └── SerialDMXDriver.ts  # Custom FTDI driver
+│   │   ├── DMXController.ts         # Hardware abstraction
+│   │   ├── DMXEngine.ts             # DMX protocol engine with gating
+│   │   └── SerialDMXDriver.ts       # Custom FTDI DMX512 driver
 │   ├── engine/
-│   │   ├── LightShowEngine.ts  # Core lighting effects
-│   │   └── ColorEngine.ts      # Color management
+│   │   ├── ColorEngine.ts           # Legacy color palette generation
+│   │   ├── ColorManager.ts          # Color utilities, mixing, HSL conversion
+│   │   ├── EventEffectManager.ts    # Audio event → lighting effect mapping
+│   │   ├── LightShowEngine.ts       # Legacy effect-based engine
+│   │   ├── MovingHeadController.ts  # Pan/tilt patterns, sync mode control
+│   │   ├── PatternEngine.ts         # 4-step beat-synced alternating patterns
+│   │   └── ReactivityProfiles.ts    # Mode configs (easy/medium/reactive/rave)
 │   ├── services/
-│   │   ├── AudioService.ts     # Audio service layer
-│   │   ├── LightShowService.ts # Lighting orchestration
-│   │   └── VideoPlayerService.ts # Video control
+│   │   ├── AudioService.ts          # Audio IPC coordination
+│   │   ├── LightShowService.ts      # Main lighting orchestration
+│   │   └── VideoPlayerService.ts    # Video playback control
 │   ├── managers/
-│   │   └── ConfigManager.ts    # Configuration handling
-│   └── video/
-│       └── VideoController.ts  # Video playback
-├── config/                     # JSON configuration files
-├── dist/                       # Compiled JavaScript (generated)
-├── package.json               # Dependencies and scripts
-└── tsconfig.json              # TypeScript configuration
+│   │   └── ConfigManager.ts         # JSON configuration I/O
+│   ├── db/
+│   │   ├── index.ts                 # SQLite config store + migrations
+│   │   └── schema.ts                # Drizzle schema definitions
+│   ├── video/
+│   │   └── VideoController.ts       # Video + visualization rendering
+│   └── types/                       # TypeScript type definitions
+├── renderer/
+│   ├── main.js                      # UI controller (renderer process)
+│   ├── VisualizationController.js   # Canvas visualization modes
+│   └── WebAudioAnalyzer.js          # Browser Web Audio API
+├── config/                          # JSON configuration files
+│   ├── settings.json                # System settings + AI config
+│   ├── songs.json                   # Song library
+│   ├── song_fingerprints.json       # Offline song fingerprints
+│   ├── lights.json                  # DMX fixture definitions
+│   ├── dmx_engine.json              # DMX gating parameters
+│   └── nodeshow.db                  # SQLite configuration database
+├── drizzle/                         # SQLite migrations (Drizzle)
+├── tests/                           # Vitest test suite
+├── dist/                            # Compiled JavaScript (generated)
+├── package.json                     # Dependencies and scripts
+└── tsconfig.json                    # TypeScript configuration
 ```
 
 ## Troubleshooting

@@ -51,6 +51,24 @@ interface MusicCharacteristics {
     beat_strength: number;
 }
 
+type AudioInputDevice = {
+    id: number;
+    name: string;
+    hostAPIName?: string;
+    maxInputChannels: number;
+};
+
+type AudioInputStream = {
+    on(event: 'data', listener: (buffer: Buffer) => void): void;
+    start(): void;
+    quit(): void;
+};
+
+type EssentiaAnalyzer = {
+    FFT(input: number[]): unknown;
+    Magnitude(input: unknown): number[];
+};
+
 export class AudioAnalyzer {
     private sampleRate: number;
     private chunkSize: number;
@@ -84,8 +102,8 @@ export class AudioAnalyzer {
     private processingTime: number = 0;
     private maxProcessingTime: number = 0;
 
-    private essentia: any;
-    private stream: any; // naudiodon stream
+    private essentia: EssentiaAnalyzer;
+    private stream: AudioInputStream | null = null; // naudiodon stream
     private isRecording: boolean = false;
     private isUltraLowLatency: boolean = false;
 
@@ -119,15 +137,16 @@ export class AudioAnalyzer {
     private listAudioDevices() {
         try {
             console.log('Available audio input devices:');
-            const devices = naudiodon.getDevices();
-            devices.forEach((device: any) => {
+            const devices = naudiodon.getDevices() as AudioInputDevice[];
+            devices.forEach((device) => {
                 if (device.maxInputChannels > 0) {
                     console.log(`  ${device.id}: ${device.name} (${device.hostAPIName})`);
                 }
             });
-        } catch (error: any) {
-            console.error('AudioAnalyzer: Failed to list audio devices:', error.message);
-            throw new Error(`Failed to access audio devices: ${error.message}`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioAnalyzer: Failed to list audio devices:', message);
+            throw new Error(`Failed to access audio devices: ${message}`);
         }
     }
 
@@ -137,7 +156,7 @@ export class AudioAnalyzer {
         }
 
         try {
-            const devices = naudiodon.getDevices();
+            const devices = naudiodon.getDevices() as AudioInputDevice[];
             const deviceNameLower = deviceName.toLowerCase();
 
             // Exact match
@@ -155,9 +174,10 @@ export class AudioAnalyzer {
             }
 
             return null;
-        } catch (error: any) {
-            console.error('AudioAnalyzer: Failed to find device by name:', error.message);
-            throw new Error(`Failed to find audio device "${deviceName}": ${error.message}`);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('AudioAnalyzer: Failed to find device by name:', message);
+            throw new Error(`Failed to find audio device "${deviceName}": ${message}`);
         }
     }
 
@@ -180,9 +200,12 @@ export class AudioAnalyzer {
 
         try {
             console.log('AudioAnalyzer: Creating AudioIO object...');
-            this.stream = new (naudiodon.AudioIO as any)({
+            const AudioIOCtor = naudiodon.AudioIO as unknown as new (options: {
+                inOptions: Record<string, unknown>;
+            }) => AudioInputStream;
+            this.stream = new AudioIOCtor({
                 inOptions: {
-                    deviceId: -1, // Default device
+                    deviceId,
                     channelCount: this.channels,
                     sampleFormat: naudiodon.SampleFormatFloat32,
                     sampleRate: this.sampleRate,
@@ -434,14 +457,14 @@ export class AudioAnalyzer {
                 spikeRatio: 2.1, // Higher ratio = require bigger spike
             },
             medium: {
-                minBeatInterval: 0.30,
+                minBeatInterval: 0.3,
                 energyThreshold: 0.14,
                 adaptiveRate: 0.03,
                 spikeRatio: 1.9,
             },
             very_reactive: {
                 minBeatInterval: 0.24,
-                energyThreshold: 0.10,
+                energyThreshold: 0.1,
                 adaptiveRate: 0.04,
                 spikeRatio: 1.7,
             },
@@ -516,8 +539,6 @@ export class AudioAnalyzer {
 
             // Calculate frequency bin resolution
             const frequencyResolution = this.sampleRate / fftSize;
-            const nyquistFrequency = this.sampleRate / 2;
-
             // Map frequency ranges to bin indices
             const bassStartBin = Math.floor(this.bassRange[0] / frequencyResolution);
             const bassEndBin = Math.floor(this.bassRange[1] / frequencyResolution);
@@ -670,7 +691,6 @@ export class AudioAnalyzer {
             // Update current tempo with minimal averaging for responsiveness
             const tempoArray = Array.from(this.tempoHistory);
             this.currentTempo = Math.round(tempoArray.reduce((sum, val) => sum + val, 0) / tempoArray.length);
-
         } catch (error) {
             console.warn('Tempo analysis error:', error);
             if (this.currentTempo === 0 || isNaN(this.currentTempo)) {
@@ -730,7 +750,7 @@ export class AudioAnalyzer {
         };
     }
 
-    public getPerformanceStats(): { [key: string]: any } {
+    public getPerformanceStats(): Record<string, unknown> {
         return {
             frameCount: this.frameCount,
             avgProcessingTime: `${this.processingTime.toFixed(2)}ms`,

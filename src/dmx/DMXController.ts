@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import * as path from 'path';
 import DMX from 'dmx';
 import { SerialDMXDriver } from './SerialDMXDriver';
 
@@ -8,6 +7,7 @@ interface LightChannel {
     red: number;
     green: number;
     blue: number;
+    white?: number;
     dimmer?: number;
     pan?: number;
     pan_fine?: number;
@@ -40,7 +40,7 @@ export class DMXController {
     private simulate: boolean;
     private port: string;
     private dmx: DMX;
-    private universe: any;
+    private universe: unknown;
     private universeName: string = '';
     private serialDMX: SerialDMXDriver | null = null;
     private lightsConfig: LightsConfig;
@@ -66,7 +66,7 @@ export class DMXController {
         });
     }
 
-    private debugLog(...args: any[]): void {
+    private debugLog(...args: unknown[]): void {
         if (this.verboseLogging) {
             console.log(...args);
         }
@@ -221,13 +221,6 @@ export class DMXController {
     public updateAllChannels(channels: { [key: number]: number }): void {
         if (this.writeDebugEnabled) {
             this.logWriteCadence(channels);
-        } else {
-            for (const [channelStr, value] of Object.entries(channels)) {
-                const channel = Number(channelStr);
-                if (channel >= 1 && channel <= 512) {
-                    this.lastChannelSnapshot[channel] = Math.max(0, Math.min(255, value));
-                }
-            }
         }
 
         // Use dmx library driver if available (preferred), otherwise custom SerialDMX

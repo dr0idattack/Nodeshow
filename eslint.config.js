@@ -12,7 +12,13 @@ const tsTypescriptRecommended = tseslint.configs['flat/recommended'][2]?.rules ?
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', '.trash/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      '.trash/**',
+      'fire_fullscreen.js',
+      'fire_visualization_new.js',
+    ],
   },
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],

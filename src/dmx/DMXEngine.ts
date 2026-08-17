@@ -52,8 +52,8 @@ interface CommitResult {
 const DEFAULT_CONFIG: DMXEngineConfig = {
     // CRITICAL FIX: Disable ON/OFF gating to allow smooth audio-reactive fading
     // Previous values (minOnMs=1200, minOffMs=900) caused rapid flash when crossing zero
-    minOnMs: 0,  // Allow instant on for smooth fades
-    minOffMs: 0,  // Allow instant off for smooth fades
+    minOnMs: 0, // Allow instant on for smooth fades
+    minOffMs: 0, // Allow instant off for smooth fades
     maxStepPerFrame: 48,
     frameIntervalMs: 50,
     verbose: Boolean(process.env.NODE_SHOW_DMX_ENGINE_VERBOSE === '1'),
@@ -69,6 +69,7 @@ export class DMXEngine {
     private readonly config: DMXEngineConfig;
     private readonly channelState: Map<number, ChannelState> = new Map();
     private stagedChannels: Map<number, ChannelProposal> = new Map();
+    private immediateChannels: Set<number> = new Set();
     private lastCommitTime = 0;
     private lastCommitResult: CommitResult | null = null;
     private readonly suppressionTotals = {
@@ -97,7 +98,7 @@ export class DMXEngine {
         }
     }
 
-    public stageChannels(lightId: string, channels: { [channel: number]: number }): void {
+    public stageChannels(lightId: string, channels: { [channel: number]: number }, immediate?: Set<number>): void {
         for (const key of Object.keys(channels)) {
             const channel = Number(key);
             if (!Number.isInteger(channel) || channel < 1 || channel > 512) {
@@ -113,6 +114,12 @@ export class DMXEngine {
                     value: clampedValue,
                     sources: new Set([lightId]),
                 });
+            }
+        }
+
+        if (immediate) {
+            for (const channel of immediate) {
+                this.immediateChannels.add(channel);
             }
         }
     }
@@ -142,8 +149,9 @@ export class DMXEngine {
             const desiredValue = proposal ? proposal.value : (this.channelState.get(channel)?.value ?? 0);
             const state = this.channelState.get(channel) ?? this.createInitialState(now);
             const previousValue = state.value;
+            const isImmediate = this.immediateChannels.has(channel);
 
-            const nextValue = this.evaluateTransition(state, desiredValue, now);
+            const nextValue = this.evaluateTransition(state, desiredValue, now, isImmediate);
 
             if (nextValue.preventedRapidOn) {
                 preventedRapidOn++;
@@ -201,6 +209,7 @@ export class DMXEngine {
         this.suppressionTotals.preventedRapidOff += preventedRapidOff;
         this.suppressionTotals.stepClamps += stepClamps;
         this.stagedChannels.clear();
+        this.immediateChannels.clear();
 
         if (this.config.verbose && (preventedRapidOn > 0 || preventedRapidOff > 0 || stepClamps > 0)) {
             const summary = [] as string[];
@@ -252,6 +261,7 @@ export class DMXEngine {
         state: ChannelState,
         desired: number,
         now: number,
+        immediate: boolean,
     ): TransitionResult {
         const clampedDesired = this.clampDMXValue(desired);
         const isCurrentlyOn = state.value > 0;
@@ -283,11 +293,16 @@ export class DMXEngine {
             }
         }
 
-        if (isCurrentlyOn && wantsOn) {
-            return this.applyStepClamp(state.value, clampedDesired);
-        }
-
-        if (!isCurrentlyOn && wantsOn) {
+        if (wantsOn) {
+            if (immediate) {
+                return {
+                    value: clampedDesired,
+                    preventedRapidOn: false,
+                    preventedRapidOff: false,
+                    stepClamped: false,
+                    clampedFrom: clampedDesired,
+                };
+            }
             return this.applyStepClamp(state.value, clampedDesired);
         }
 
@@ -300,10 +315,7 @@ export class DMXEngine {
         };
     }
 
-    private applyStepClamp(
-        current: number,
-        desired: number,
-    ): TransitionResult {
+    private applyStepClamp(current: number, desired: number): TransitionResult {
         const delta = desired - current;
         if (Math.abs(delta) > this.config.maxStepPerFrame) {
             const clamped = current + Math.sign(delta) * this.config.maxStepPerFrame;

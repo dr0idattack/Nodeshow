@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>NodeShow Simple Visualization</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: black;
+            overflow: hidden;
+        }
+        #visualization-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="visualization-canvas"></canvas>
+    <script>
+        // SIMPLE, BULLETPROOF VISUALIZATION
+        let visualizationController;
+
+        function initVisualization() {
+            console.log('SIMPLE VIZ: Starting...');
+            const canvas = document.getElementById('visualization-canvas');
+            const ctx = canvas.getContext('2d');
+
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            // Test drawing
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(0, 0, 100, 100);
+            console.log('SIMPLE VIZ: Test square drawn');
+
+            visualizationController = {
+                canvas: canvas,
+                ctx: ctx,
+                time: 0,
+                audioData: { level: 0, bass: 0, mid: 0, treble: 0, beat: false },
+
+                updateAudioData: function(payload) {
+                    if (payload && payload.audio) {
+                        this.audioData = payload.audio;
+                    }
+                },
+
+                animate: function() {
+                    this.time += 0.05;
+                    const w = this.canvas.width;
+                    const h = this.canvas.height;
+
+                    // Clear screen
+                    this.ctx.fillStyle = '#001122';
+                    this.ctx.fillRect(0, 0, w, h);
+
+                    // Audio-reactive circle
+                    const centerX = w / 2;
+                    const centerY = h / 2;
+                    const radius = 100 + this.audioData.level * 300;
+
+                    // Beat flash
+                    if (this.audioData.beat) {
+                        this.ctx.fillStyle = '#ffff00';
+                        this.ctx.fillRect(0, 0, w, h);
+                    }
+
+                    // Main circle
+                    this.ctx.fillStyle = `rgb(${this.audioData.bass * 255}, ${this.audioData.mid * 255}, ${this.audioData.treble * 255})`;
+                    this.ctx.beginPath();
+                    this.ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                    this.ctx.fill();
+
+                    // Rotating spokes
+                    this.ctx.strokeStyle = '#ffffff';
+                    this.ctx.lineWidth = 5;
+                    for (let i = 0; i < 12; i++) {
+                        const angle = (i / 12) * Math.PI * 2 + this.time;
+                        const length = 50 + this.audioData.bass * 150;
+                        this.ctx.beginPath();
+                        this.ctx.moveTo(centerX, centerY);
+                        this.ctx.lineTo(
+                            centerX + Math.cos(angle) * length,
+                            centerY + Math.sin(angle) * length
+                        );
+                        this.ctx.stroke();
+                    }
+
+                    // Audio debug info
+                    this.ctx.fillStyle = 'white';
+                    this.ctx.font = '20px monospace';
+                    this.ctx.fillText(`LEVEL: ${this.audioData.level.toFixed(2)}`, 20, 40);
+                    this.ctx.fillText(`BASS: ${this.audioData.bass.toFixed(2)}`, 20, 70);
+                    this.ctx.fillText(`MID: ${this.audioData.mid.toFixed(2)}`, 20, 100);
+                    this.ctx.fillText(`TREBLE: ${this.audioData.treble.toFixed(2)}`, 20, 130);
+                    this.ctx.fillText(`BEAT: ${this.audioData.beat}`, 20, 160);
+
+                    requestAnimationFrame(() => this.animate());
+                },
+
+                setVisualizationMode: function(mode) {
+                    console.log('SIMPLE VIZ: Mode set to', mode);
+                }
+            };
+
+            visualizationController.animate();
+            console.log('SIMPLE VIZ: Animation started');
+        }
+
+        // Listen for visualization mode changes
+        if (window.electronAPI) {
+            window.electronAPI.on('set-visualization-mode', (mode) => {
+                if (visualizationController) {
+                    visualizationController.setVisualizationMode(mode);
+                }
+            });
+
+            // Listen for audio data
+            window.electronAPI.on('audio-data-update', (audioData) => {
+                if (visualizationController) {
+                    visualizationController.updateAudioData(audioData);
+                }
+            });
+        }
+
+        // Initialize when DOM is ready
+        document.addEventListener('DOMContentLoaded', initVisualization);
+    </script>
+</body>
+</html>
