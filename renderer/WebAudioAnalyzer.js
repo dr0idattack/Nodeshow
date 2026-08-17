@@ -11,6 +11,12 @@ const BeatDetectorClass = (typeof module !== 'undefined' && module.exports)
     ? require('./BeatDetector.js').BeatDetector
     : BeatDetector;
 
+// Same dual Node/browser resolution as BeatDetectorClass above, for the
+// tempo-estimation logic extracted to TempoEstimator.js.
+const TempoEstimatorClass = (typeof module !== 'undefined' && module.exports)
+    ? require('./TempoEstimator.js').TempoEstimator
+    : TempoEstimator;
+
 class WebAudioAnalyzer {
     constructor() {
         this.audioContext = null;
@@ -34,17 +40,21 @@ class WebAudioAnalyzer {
         // Frequency band results
         this.frequencyBands = { bass: 0, mid: 0, treble: 0 };
         this.currentLevel = 0;
-        this.currentTempo = 0;
         this.currentEnergy = 0;
-        this.lastTempoUpdateMs = 0;
 
         // Beat detection - spectral flux onset detection is delegated to
         // BeatDetector (renderer/BeatDetector.js). WebAudioAnalyzer owns
-        // the bass-energy fallback and tempo estimation on top of it.
+        // the bass-energy fallback on top of it, and delegates tempo
+        // estimation (beat-interval history, BPM math, confidence) to
+        // TempoEstimator (renderer/TempoEstimator.js). currentTempo and
+        // confidenceLevel are mirrored from the estimator after each beat -
+        // see detectBeat() - so they remain the public surface other code
+        // reads (e.g. getMusicCharacteristics()).
         this.beatDetector = new BeatDetectorClass({ beatSensitivity: 1.0 });
-        this.beatHistory = [];
+        this.tempoEstimator = new TempoEstimatorClass();
+        this.currentTempo = this.tempoEstimator.currentTempo;
+        this.confidenceLevel = this.tempoEstimator.confidenceLevel;
         this.energyHistory = [];
-        this.confidenceLevel = 0;
         this.beatDetected = false;
         this.beatStrength = 0;
         this.bandSensitivity = { bass: 1.0, mid: 1.0, treble: 1.0 };
@@ -313,117 +323,14 @@ class WebAudioAnalyzer {
             this.beatStrength = strength;
             this.beatDetector.lastBeatTime = currentTime;
 
-            // Track beat timestamps for tempo analysis
-            this.beatHistory.push(currentTime / 1000);
-            this.beatHistory = this.beatHistory.filter(time => (currentTime / 1000) - time < 10);
-            this.updateTempo();
+            // Track beat timestamps for tempo analysis, delegated to
+            // TempoEstimator. Mirror its output onto our own public fields.
+            this.tempoEstimator.addBeat(currentTime / 1000);
+            this.currentTempo = this.tempoEstimator.currentTempo;
+            this.confidenceLevel = this.tempoEstimator.confidenceLevel;
         } else {
             this.beatDetected = false;
             this.beatStrength = Math.max(0, this.beatStrength * 0.8); // Decay
-        }
-    }
-
-    updateTempo() {
-        const now = Date.now();
-
-        // Need more beats for stable tempo detection
-        if (this.beatHistory.length < 8) {
-            this.confidenceLevel = Math.max(0, this.confidenceLevel * 0.95);
-            if (this.lastTempoUpdateMs && now - this.lastTempoUpdateMs > 3000) {
-                this.currentTempo = 0;
-                this.lastTempoUpdateMs = 0;
-            }
-            return;
-        }
-
-        // Calculate intervals between beats
-        const intervals = [];
-        for (let i = 1; i < this.beatHistory.length; i++) {
-            intervals.push(this.beatHistory[i] - this.beatHistory[i - 1]);
-        }
-
-        // Filter reasonable intervals (40-200 BPM range)
-        const validIntervals = intervals.filter(interval => interval >= 0.3 && interval <= 1.5);
-
-        if (validIntervals.length < 4) {
-            this.confidenceLevel = Math.max(0, this.confidenceLevel * 0.95);
-            if (this.lastTempoUpdateMs && now - this.lastTempoUpdateMs > 3000) {
-                this.currentTempo = 0;
-                this.lastTempoUpdateMs = 0;
-            }
-            return;
-        }
-
-        // Group similar intervals to find the dominant tempo
-        // This handles cases where we detect every beat vs every other beat
-        const grouped = {};
-        validIntervals.forEach(interval => {
-            // Round to nearest 0.05 seconds for grouping
-            const key = Math.round(interval * 20) / 20;
-            if (!grouped[key]) grouped[key] = [];
-            grouped[key].push(interval);
-
-            // Also check for half-time (double interval)
-            const halfKey = Math.round(interval * 2 * 20) / 20;
-            if (halfKey >= 0.3 && halfKey <= 1.5) {
-                if (!grouped[halfKey]) grouped[halfKey] = [];
-                grouped[halfKey].push(interval * 2);
-            }
-
-            // Also check for double-time (half interval)
-            const doubleKey = Math.round(interval * 0.5 * 20) / 20;
-            if (doubleKey >= 0.3 && doubleKey <= 1.5) {
-                if (!grouped[doubleKey]) grouped[doubleKey] = [];
-                grouped[doubleKey].push(interval * 0.5);
-            }
-        });
-
-        // Find the most common interval group
-        let bestGroup = null;
-        let bestCount = 0;
-        for (const key in grouped) {
-            if (grouped[key].length > bestCount) {
-                bestCount = grouped[key].length;
-                bestGroup = grouped[key];
-            }
-        }
-
-        if (!bestGroup || bestGroup.length < 3) {
-            this.confidenceLevel = Math.max(0, this.confidenceLevel * 0.95);
-            return;
-        }
-
-        // Calculate median interval from best group (more robust than average)
-        const sortedGroup = bestGroup.sort((a, b) => a - b);
-        const medianInterval = sortedGroup[Math.floor(sortedGroup.length / 2)];
-        const newTempo = 60 / medianInterval;
-
-        // Only accept tempos in reasonable range (60-180 BPM)
-        if (newTempo < 60 || newTempo > 180) {
-            this.confidenceLevel = Math.max(0, this.confidenceLevel * 0.9);
-            return;
-        }
-
-        // Calculate confidence based on group consistency
-        const variance = bestGroup.reduce((sum, val) => sum + Math.pow(val - medianInterval, 2), 0) / bestGroup.length;
-        const standardDev = Math.sqrt(variance);
-        const consistency = Math.max(0, 1 - standardDev * 10);
-        const sampleSize = Math.min(1, bestGroup.length / 12);
-
-        this.confidenceLevel = consistency * sampleSize * 0.85 + this.confidenceLevel * 0.15;
-
-        // Update tempo with heavy smoothing only if confident
-        if (this.confidenceLevel > 0.4) {
-            if (this.currentTempo === 0) {
-                this.currentTempo = newTempo;
-            } else {
-                // Very heavy smoothing to prevent jumping
-                this.currentTempo = this.currentTempo * 0.92 + newTempo * 0.08;
-            }
-            this.lastTempoUpdateMs = now;
-        } else if (this.lastTempoUpdateMs && now - this.lastTempoUpdateMs > 3000) {
-            this.currentTempo = 0;
-            this.lastTempoUpdateMs = 0;
         }
     }
 
